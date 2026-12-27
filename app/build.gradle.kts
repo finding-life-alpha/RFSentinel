@@ -130,6 +130,10 @@ android {
         }
     }
 
+    // An update build may go over a full build, which carries the USB adapters' firmware, so it carries it too: the adapter
+    // starts at once, with nothing to download first.
+    if (updateCode != null) sourceSets.getByName("lockon").assets.srcDir("src/full/assets")
+
     lint { checkReleaseBuilds = false }
 
     // Whisper for the full flavor only; the FOSS flavor configures it with Whisper off (nothing built), and a FOSS-only
