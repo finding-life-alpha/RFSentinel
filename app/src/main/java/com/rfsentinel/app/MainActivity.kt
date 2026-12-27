@@ -925,7 +925,8 @@ class MainActivity : AppCompatActivity() {
             // Alerts first: with a long-range antenna on All, an alert can sit past the 200th row and never show.
             binding.radarView.setBlips(visible.sortedByDescending { com.rfsentinel.app.ui.LiveWindow.alerting(it, now) }.take(200).map { s ->
                 val alert = com.rfsentinel.app.ui.LiveWindow.alerting(s, now)
-                val direction = if (alert) com.rfsentinel.app.detect.Direction.read(s.mac, now) else null
+                // Stays on its side after it went out of range, too: the direction goes on being worked out.
+                val direction = if (s.best?.listOnly == false && !WhitelistCache.contains(s.mac)) com.rfsentinel.app.detect.Direction.read(s.mac, now) else null
                 // Moving with you: the spot its signal pointed to is where it was.
                 val at = if (alert && fix != null && direction?.where != com.rfsentinel.app.detect.Direction.Where.WITH)
                     knownPosition(s, fix.latitude, fix.longitude) else null
@@ -1510,11 +1511,10 @@ class MainActivity : AppCompatActivity() {
             confidence = best?.confidence?.takeIf { !whitelisted },
             canMute = alert,
             muted = muted,
-            badges = listOfNotNull(
-                // Ahead, behind or moving with you, while it is heard on the road.
-                if (alert) com.rfsentinel.app.detect.Direction.read(s.mac, now)?.let { it.badge to it.boxArgb } else null,
-                com.rfsentinel.app.ui.DeviceRows.status(s.history)
-                    ?.takeIf { alert && statusColours && com.rfsentinel.app.ui.LiveWindow.inRange(s, now) })
+            badges = listOfNotNull(com.rfsentinel.app.ui.DeviceRows.status(s.history)
+                ?.takeIf { alert && statusColours && com.rfsentinel.app.ui.LiveWindow.inRange(s, now) }),
+            // Ahead, behind or moving with you, and how sure that is: as long as the row is there.
+            lead = if (alert) com.rfsentinel.app.detect.Direction.read(s.mac, now)?.let { it.badge to it.boxArgb } else null
         )
     }
 

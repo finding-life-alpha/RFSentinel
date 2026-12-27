@@ -97,9 +97,9 @@ object CarUi {
     /** Which radio heard it: an ESP32 board, a USB WiFi or Bluetooth adapter, a linked Sentinel, or the phone (Bluetooth / WiFi). */
     fun sourceTag(s: DeviceRegistry.Snapshot): String = com.rfsentinel.app.esp.HeardBy.tag(s.mac, s.source, s.name)
 
-    /** "▲ Ahead · ", "▼ Behind you · " or "◆ Moving with you · " for a hit whose direction is known ([com.rfsentinel.app.detect.Direction]), else nothing. */
+    /** "▲ Ahead 80% · ", "▼ Behind you 95% · " or "◆ Moving with you 85% · " for a hit that has a direction ([com.rfsentinel.app.detect.Direction]), else nothing. */
     fun directionPart(s: DeviceRegistry.Snapshot, now: Long): String =
-        if (s.best == null || WhitelistCache.contains(s.mac)) "" else com.rfsentinel.app.detect.Direction.read(s.mac, now)?.let { it.line + " · " }.orEmpty()
+        if (s.best == null || WhitelistCache.contains(s.mac)) "" else com.rfsentinel.app.detect.Direction.read(s.mac, now)?.let { it.carLine + " · " }.orEmpty()
 
     /** The direction, which radio heard it (the line above can be cut off), then signal, distance and age. */
     fun signalLine(s: DeviceRegistry.Snapshot, now: Long = System.currentTimeMillis()): String =

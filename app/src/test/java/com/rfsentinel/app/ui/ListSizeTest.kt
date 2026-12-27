@@ -76,6 +76,21 @@ class ListSizeTest {
     }
 
     @Test
+    fun theDirectionComesFirstAtEverySize() {
+        val r = row(highlight = 0xFFD0503C.toInt()).copy(lead = "▲ AHEAD 82%" to 0xFFA85B00.toInt())
+        for (size in Prefs.ListSize.entries) {
+            val h = bind(DeviceAdapter({}, {}).apply { this.size = size }, r)
+            val title = h.binding.titleText.text.toString().trim(); val meta = h.binding.metaText.text.toString().trim()
+            // Before the title, or before the details once those are cut to a line or two: never at an end that is cut off.
+            if (size == Prefs.ListSize.REGULAR) assertTrue(title, title.startsWith("▲ AHEAD 82%") && title.endsWith("Axon body camera"))
+            else assertTrue(meta, meta.startsWith("▲ AHEAD 82%") && meta.contains("-62 dBm") && title.startsWith("BODY CAM"))
+        }
+        // Gone from the row again, nothing of it stays.
+        val h = bind(DeviceAdapter({}, {}), r); bind(DeviceAdapter({}, {}), row(), h)
+        assertEquals("Axon body camera", h.binding.titleText.text.toString())
+    }
+
+    @Test
     fun alertingRowTakesTheSizeToo() {
         val a = DeviceAdapter({}, {}).apply { size = Prefs.ListSize.DENSE }
         val h = bind(a, row(highlight = 0xFFD0503C.toInt()))

@@ -29,7 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 object LiveRead {
 
-    enum class Mode(val label: String) { LOCATE("LOCATING"), PINPOINT("PINPOINTING"), LOCKED("LOCKED ON") }
+    enum class Mode(val label: String) { LOCATE("LOCATING"), PINPOINT("PINPOINTING"), LOCKED("LOCKED ON"), LAST("LAST HIT") }
 
     /**
      * [rssi] and [distanceM] are null while it isn't heard; [trend] 1 getting closer, -1 moving away, 0 steady.
@@ -66,6 +66,8 @@ object LiveRead {
     private const val PINPOINT_SWITCH_MS = 15_000L
     /** The pinpointing card hides after this on one device (pinpointing goes on), so a parked one doesn't keep it up. */
     private const val PINPOINT_CARD_MS = 60_000L
+    /** After a lock-on its card stays as long as the hit does in the list, but no longer than this. */
+    private const val LAST_CARD_S = 60
     private const val NO_FLAG_COLOR = 0xFF9AA5AD.toInt()
 
     private val main = Handler(Looper.getMainLooper())
@@ -274,6 +276,7 @@ object LiveRead {
     fun reset() = main.post {
         stopLocate()
         RadarTrack.clear()
+        lastLock = null
         synchronized(this) { pinMac = null; pinUntil = 0L; dismissedPin = null }
         tick()
     }
@@ -284,6 +287,7 @@ object LiveRead {
         if (com.rfsentinel.app.usb.LockOn.target != null) {
             com.rfsentinel.app.usb.LockOn.release("dismissed on the card", com.rfsentinel.app.usb.LockOn.DISMISS_MS)
         }
+        lastLock = null
         dismissedPin = synchronized(this) { pinMac }
         tick()
     }
@@ -291,10 +295,29 @@ object LiveRead {
     /** What to show now, or null for no card. */
     fun current(now: Long = System.currentTimeMillis()): Read? {
         locating?.let { m -> return read(Mode.LOCATE, m, now).copy(sweep = sweepText(now), passedM = Motion.position?.let { hot.passedM(it.x, it.y) }) }
-        lockRead(now)?.let { return it }
-        val p = synchronized(this) { pinMac } ?: return null
-        if (now > pinUntil || p == dismissedPin || now - pinSince > PINPOINT_CARD_MS) return null
-        return read(Mode.PINPOINT, p, now)
+        lockRead(now)?.let { lastLock = it.mac; lastLockAt = now; return it }
+        val p = synchronized(this) { pinMac }
+        val pin = if (p == null || now > pinUntil || p == dismissedPin || now - pinSince > PINPOINT_CARD_MS) null else read(Mode.PINPOINT, p, now)
+        // One that is heard now comes before the last one that was.
+        return pin?.takeIf { it.rssi != null } ?: lastRead(now) ?: pin
+    }
+
+    /** The hit last locked on (null once its card was closed), and until when the lock-on held. Main thread. */
+    private var lastLock: String? = null
+    private var lastLockAt = 0L
+
+    /**
+     * The lock-on is over (usually because the signal is gone): its card stays while there is a direction to show, which goes on
+     * being worked out from how you move, for as long as the hit stays in the list (Settings › Scanning).
+     */
+    private fun lastRead(now: Long): Read? {
+        val mac = lastLock ?: return null
+        val holdMs = (cueContext?.let { Prefs.liveExternalSec(it) } ?: LAST_CARD_S).coerceAtMost(LAST_CARD_S) * 1000L
+        if (now - lastLockAt !in 0..holdMs || com.rfsentinel.app.data.WhitelistCache.contains(mac)) { lastLock = null; return null }
+        val r = read(Mode.LAST, mac, now)
+        if (r.direction == null) return null
+        val s = DeviceRegistry.get(r.mac) ?: DeviceRegistry.get(mac)
+        return r.copy(lock = "heard " + DeviceRows.ago((now - (s?.lastSeen ?: lastLockAt)).coerceAtLeast(0L) / 1000))
     }
 
     /** The lock-on read ([com.rfsentinel.app.usb.LockOn]): its fast readings, not the list's once-a-sweep ones. */

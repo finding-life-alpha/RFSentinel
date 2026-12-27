@@ -124,7 +124,7 @@ android {
             // -Prfs.update=<version code>: the same build under the release app's own name, to install over a copy signed with
             // the same key (lockon-keystore.properties).
             if (updateCode == null) applicationIdSuffix = ".lockon"
-            versionNameSuffix = if (updateCode == null) "-lockon" else "-lockon-direction"
+            versionNameSuffix = if (updateCode == null) "-lockon" else "-lockon-direction2"
             signingConfig = signingConfigs.findByName("lockon") ?: signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }

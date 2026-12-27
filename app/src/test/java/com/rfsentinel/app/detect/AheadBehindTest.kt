@@ -108,4 +108,19 @@ class AheadBehindTest {
         }
         assertTrue(runs.count { it.behind > 0.7 } >= 8)
     }
+
+    @Test fun oneOddCourseIsNoTurn() {
+        // Something with you for a mile; then a single second in which GPS has you going sideways, against a real turn.
+        fun with(seed: Long, sideways: Int): Double {
+            val r = Random(seed); val f = AheadBehind(AheadBehind.USB_5, seed); var x = 0.0; var o: AheadBehind.Odds? = null
+            repeat(80) { x += v; o = f.step(AheadBehind.Second(1.0, x, 0.0, 1.0, 0.0, v, level(r, 50.0, 3.0), readings = 6)) }
+            repeat(4) { t -> val side = t < sideways; x += 5.0; o = f.step(AheadBehind.Second(1.0, x, 0.0, if (side) 0.0 else 1.0, if (side) 1.0 else 0.0, 5.0, null, listening = 0.0)) }
+            return o!!.with
+        }
+        for (seed in 1L..8L) {
+            val straight = with(seed, 0)
+            assertEquals(straight, with(seed, 1), 0.03)
+            assertTrue("$straight", with(seed, 4) < 0.65 * straight)
+        }
+    }
 }

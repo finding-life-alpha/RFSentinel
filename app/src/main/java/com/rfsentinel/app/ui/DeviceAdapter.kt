@@ -45,7 +45,9 @@ data class DeviceRow(
     val canMute: Boolean = false,
     val muted: Boolean = false,
     /** More boxes after the heard-by ones, label and colour ("NEAR 38 dB" on a talkgroup row). */
-    val badges: List<Pair<String, Int>> = emptyList()
+    val badges: List<Pair<String, Int>> = emptyList(),
+    /** The one box that comes first, where nothing cuts it off: a hit's direction ("▲ AHEAD 82%"). */
+    val lead: Pair<String, Int>? = null
 ) {
     companion object {
         /** Keyed by the group ([key]), not its label: the count changing must not swap the row (it flickered). */
@@ -216,9 +218,10 @@ class DeviceAdapter(
         } else {
             b.tagText.visibility = View.GONE
         }
-        // Smaller rows: the tag goes in front of the title instead of on a line of its own.
-        b.titleText.text = if (row.tag != null && small)
-            android.text.SpannableStringBuilder().also { appendBadge(it, row.tag, row.tagColor); it.append("  ").append(row.title) }
+        // Smaller rows: the tag goes in front of the title instead of on a line of its own, and the direction before the details.
+        val box = if (small) row.tag?.let { it to row.tagColor } else row.lead
+        b.titleText.text = if (box != null)
+            android.text.SpannableStringBuilder().also { appendBadge(it, box.first, box.second); it.append("  ").append(row.title) }
         else row.title
         b.titleText.setTypeface(b.titleText.typeface, if (row.bold) Typeface.BOLD else Typeface.NORMAL)
         // Only an address is monospaced: names and distances read as normal text.
@@ -228,10 +231,13 @@ class DeviceAdapter(
         b.macText.text = subtitle
         val meta = metaWithBadges(row)
         // Dense: the address and the details share one line.
-        b.metaText.text = if (dense && subtitle.isNotBlank() && meta.isNotBlank())
+        val details = if (dense && subtitle.isNotBlank() && meta.isNotBlank())
             android.text.SpannableStringBuilder(subtitle).append("  ·  ").append(meta)
         else if (dense && subtitle.isNotBlank()) subtitle
         else meta
+        b.metaText.text = row.lead?.takeIf { small }
+            ?.let { (label, color) -> android.text.SpannableStringBuilder().also { s -> appendBadge(s, label, color); s.append("  ").append(details) } }
+            ?: details
         // Grey is hard to read on an alert's colour.
         b.metaText.setTextColor(if (row.highlight != null) b.macText.textColors else holder.metaColors)
         b.signalText.setTextColor(if (row.highlight != null) b.macText.textColors else holder.metaColors)

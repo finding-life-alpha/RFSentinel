@@ -36,13 +36,18 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
      * How a radio hears. [floor]: the weakest level it reports (dBm), [soft]: how gradually it gets there (dB);
      * [loud] +- [loudSd]: what the followed kind of transmitter sounds like at [BREAK_M]; [shade]: how far places (hills, cars,
      * buildings) shift it (dB); [noise]: spread of a single reading (dB); [front]: dB gained straight ahead and lost
-     * straight behind; [missed]: chance per second to get a reading of something well above the floor.
+     * straight behind; [missed]: chance per second to get a reading of something well above the floor; [again]: unheard for this
+     * many seconds, what it was then may be over; [first]: how often something heard for the first time at speed is ahead. The
+     * adapter hears a hit as soon as it comes into range; a radio that listens now and then may well get it only after you passed.
      */
     class Radio(val floor: Double, val loud: Double, val loudSd: Double, val shade: Double, val noise: Double,
-                val front: Double, val missed: Double, val soft: Double = 3.5)
+                val front: Double, val missed: Double, val soft: Double = 3.5, val again: Double = 40.0, val first: Double = 0.86)
 
-    /** Chances 0..1. [ahead] / [behind]: which side it is on, whatever it does; [with]: it moves with you, [withAhead]: and is in front. */
-    class Odds(val ahead: Double, val behind: Double, val with: Double, val withAhead: Double)
+    /**
+     * Chances 0..1. [ahead] / [behind]: which side it is on, whatever it does; [with]: it moves with you, [withAhead]: and is
+     * in front; [aheadAlone] / [behindAlone]: on that side and not moving with you.
+     */
+    class Odds(val ahead: Double, val behind: Double, val with: Double, val withAhead: Double, val aheadAlone: Double, val behindAlone: Double)
 
     /**
      * One second. You are at [x], [y] (metres), heading along the unit vector [ux], [uy] at [v] m/s. [level]: the power
@@ -58,6 +63,8 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
     var driven = 0.0; private set
     var seconds = 0.0; private set
     var started = false; private set
+    /** Seconds since the last reading. */
+    var quiet = 0.0; private set
 
     // The guesses. kind; along (m ahead of you, for the moving ones) and across; px, py: a parked one's place; speed: along
     // your way (for WITH: relative to you); near / far: its loss slopes; loud: dBm at BREAK_M; shade and its variance; lw: log weight.
@@ -75,25 +82,50 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
     private var kind2 = ByteArray(n)
     private val of = IntArray(n); private var pick = 0
     private val spare = Array(10) { DoubleArray(n) }
+    // The way you went some [TURN_M] metres ago: far from the way you go now, you turned off.
+    private var wayX = 1.0; private var wayY = 0.0; private var off = 0
 
     /** Moves everything on by one second and weighs it against what was heard; null until the first reading. */
     fun step(s: Second): Odds? {
-        if (!started) { if (s.level == null) return null; start(s) } else move(s)
+        if (!started) {
+            if (s.level == null) return null
+            started = true; driven = 0.0; seconds = 0.0; wayX = s.ux; wayY = s.uy
+            draw(s, 1)
+            for (i in 0 until n) lw[i] = 0.0
+        } else {
+            move(s)
+            if (s.level != null && quiet >= radio.again) again(s)
+        }
+        quiet = if (s.level != null) 0.0 else quiet + s.dt
         return weigh(s)
     }
 
-    private fun start(s: Second) {
-        started = true; driven = 0.0; seconds = 0.0
-        // Standing still, anything can come from anywhere; at speed, what you hear for the first time is nearly always ahead
-        // (84 % of 13,000 first hearings at 30-90 mph, 13 % behind).
+    /**
+     * Heard again after a long silence: what it was then may have ended (it drove off, or it is another one), so half of the
+     * guesses start over from here. The other half remembers, and the readings decide between them.
+     */
+    private fun again(s: Second) {
+        weights()
+        redraw(s)
+        draw(s, 2)
+        var old = 0.0
+        for (i in 1 until n step 2) old += exp(lw[i])
+        val back = ln(0.5 / old); val fresh = ln(0.5 / ((n + 1) / 2))
+        for (i in 0 until n) if (i % 2 == 0) lw[i] = fresh else lw[i] += back
+    }
+
+    /** Draws every [every]th guess as for something heard for the first time at [s]. */
+    private fun draw(s: Second, every: Int) {
+        // Standing still, anything can come from anywhere; at speed, what the adapter hears for the first time is nearly always
+        // ahead (84 % of 13,000 first hearings at 30-90 mph, 13 % behind).
         val moving = ((s.v - 3.0) / 5.0).coerceIn(0.0, 1.0)
-        val front = 0.5 + (FRONT_PARKED - 0.5) * moving
-        val frontOncoming = 0.5 + (FRONT_ONCOMING - 0.5) * moving
+        val front = 0.5 + (radio.first - 0.5) * moving
+        val frontOncoming = 0.5 + (min(radio.first + 0.1, 0.96) - 0.5) * moving
         val vv = max(s.v, 13.0)
         // Even coverage instead of pure chance: each quantity steps through 0..1 by its own irrational stride.
         val u0 = DoubleArray(6) { rnd.next() }
-        for (i in 0 until n) {
-            fun even(d: Int): Double { val a = u0[d] + (i + 1) * STRIDE[d]; return a - Math.floor(a) }
+        for (i in 0 until n step every) {
+            fun even(d: Int): Double { val a = u0[d] + (i / every + 1) * STRIDE[d]; return a - Math.floor(a) }
             val k = even(0)
             val kd = when { k < SHARE_PARKED -> PARKED; k < SHARE_PARKED + SHARE_ONCOMING -> ONCOMING
                 k < SHARE_PARKED + SHARE_ONCOMING + SHARE_FREE -> FREE; else -> WITH }
@@ -117,14 +149,16 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
             far[i] = 1.4 + 1.0 * even(3); near[i] = 1.6 + 1.8 * even(4)
             loud[i] = radio.loud + radio.loudSd * rnd.gauss()
             shade[i] = 0.0; shadeVar[i] = radio.shade * radio.shade
-            lw[i] = 0.0
         }
     }
 
     private fun move(s: Second) {
         val dt = s.dt
         driven += s.v * dt; seconds += dt
-        val keep = exp(-dt / WITH_SETTLE_S); val push = WITH_SPREAD * sqrt(1 - keep * keep)
+        turn(s)
+        // Whatever stays with you stands still when you do.
+        val spread = WITH_SPREAD * (0.15 + 0.85 * min(s.v / 8.0, 1.0))
+        val keep = exp(-dt / WITH_SETTLE_S); val push = spread * sqrt(1 - keep * keep)
         val jog = 0.5 * sqrt(dt)
         for (i in 0 until n) {
             val rel: Double
@@ -157,6 +191,30 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
                 } else if (kind[i] == FREE && abs(rel) < 3 && u > 1 - 0.05 * dt) { kind[i] = WITH; speed[i] = WITH_SPREAD * rnd.gauss() }
             }
         }
+    }
+
+    /**
+     * You turned off the road you were on: what drove there mostly drives on there, so those guesses stay behind on it, at
+     * the place they were. A bend the whole road makes doesn't count: it takes more metres. Nor does a single course that is
+     * off, as GPS gives now and then at walking pace.
+     */
+    private fun turn(s: Second) {
+        if (wayX * s.ux + wayY * s.uy >= TURN_COS) {
+            off = 0
+            val r = exp(-s.v * s.dt / TURN_M)
+            wayX = r * wayX + (1 - r) * s.ux; wayY = r * wayY + (1 - r) * s.uy
+            val l = hypot(wayX, wayY); wayX /= l; wayY /= l
+            return
+        }
+        if (s.v < 2 || ++off < 2) return
+        off = 0
+        for (i in 0 until n) {
+            val k = kind[i]
+            if (k == PARKED || rnd.next() >= (if (k == WITH) 0.5 else if (k == FREE) 0.7 else 0.85)) continue
+            px[i] = s.x + along[i] * wayX - across[i] * wayY; py[i] = s.y + along[i] * wayY + across[i] * wayX
+            kind[i] = PARKED; speed[i] = 0.0
+        }
+        wayX = s.ux; wayY = s.uy
     }
 
     // Where guess i is now, seen from you: metres ahead (negative: behind) and across, [age] seconds ago.
@@ -219,22 +277,28 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
             }
         }
         // Weights, the answer, and a fresh draw once too few guesses carry them.
-        var top = Double.NEGATIVE_INFINITY
-        for (i in 0 until n) if (lw[i] > top) top = lw[i]
-        var sum = 0.0
-        for (i in 0 until n) { lw[i] -= top; w[i] = exp(lw[i]); sum += w[i] }
-        var ahead = 0.0; var behind = 0.0; var with = 0.0; var withAhead = 0.0; var sq = 0.0
+        weights()
+        var ahead = 0.0; var behind = 0.0; var with = 0.0; var withAhead = 0.0; var aheadAlone = 0.0; var behindAlone = 0.0; var sq = 0.0
         for (i in 0 until n) {
-            w[i] /= sum; sq += w[i] * w[i]
+            sq += w[i] * w[i]
             place(i, s, 0.0)
             val f = gAlong / gDist
             if (f > 0.2) ahead += w[i] else if (f < -0.2) behind += w[i]
             if (kind[i] == WITH || kind[i] == FREE && abs(speed[i] - s.v) <= max(3.0, 0.3 * s.v)) {
                 with += w[i]; if (gAlong > 0) withAhead += w[i]
-            }
+            } else if (f > 0.2) aheadAlone += w[i] else if (f < -0.2) behindAlone += w[i]
         }
         if (1 / sq < n / 2.0) redraw(s)
-        return Odds(ahead, behind, with, withAhead)
+        return Odds(ahead, behind, with, withAhead, aheadAlone, behindAlone)
+    }
+
+    /** [w] from the log weights, adding up to 1. */
+    private fun weights() {
+        var top = Double.NEGATIVE_INFINITY
+        for (i in 0 until n) if (lw[i] > top) top = lw[i]
+        var sum = 0.0
+        for (i in 0 until n) { lw[i] -= top; w[i] = exp(lw[i]); sum += w[i] }
+        for (i in 0 until n) w[i] /= sum
     }
 
     /** The kinds of story kept apart in [redraw]: what it does, and which side of you it is on now. */
@@ -317,8 +381,6 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
         private const val SHARE_PARKED = 0.52
         private const val SHARE_ONCOMING = 0.27
         private const val SHARE_FREE = 0.08
-        private const val FRONT_PARKED = 0.86
-        private const val FRONT_ONCOMING = 0.96
         /** First heard at most this far off (parked, oncoming), and when it goes your way. */
         private const val REACH_M = 1_200.0
         private const val REACH_WITH_M = 350.0
@@ -328,6 +390,9 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
         /** Chance per second that a parked one near you pulls out your way, and that one going your way stops. */
         private const val PULLS_OUT = 0.005
         private const val STOPS = 0.004
+        /** A turn: your way now more than 35 degrees off the way you went about this many metres ago (tighter than some 70 m radius). */
+        private const val TURN_M = 45.0
+        private const val TURN_COS = 0.82
         /** Shadowing changes over about this many metres. */
         private const val SHADE_M = 70.0
         /** The loss gets steeper inside this distance. */
@@ -347,7 +412,8 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
         /** The adapter with an antenna each way: as loud to the rear as to the front. */
         val USB_5_BOTH = Radio(floor = -86.0, loud = -75.0, loudSd = 8.0, shade = 3.5, noise = 3.0, front = 0.0, missed = 0.6)
         /** The phone's own Wi-Fi: a scan now and then, so silence says nothing. */
-        val PHONE_WIFI = Radio(floor = -90.0, loud = -81.0, loudSd = 8.0, shade = 4.5, noise = 3.3, front = 1.0, missed = 0.0)
-        val BLUETOOTH = Radio(floor = -98.0, loud = -96.0, loudSd = 7.0, shade = 4.5, noise = 3.5, front = 1.0, missed = 0.15)
+        val PHONE_WIFI = Radio(floor = -90.0, loud = -81.0, loudSd = 8.0, shade = 4.5, noise = 3.3, front = 1.0, missed = 0.0, again = 75.0, first = 0.65)
+        /** Bluetooth: body gear was heard only every 15 to 40 s on the drives, even when it was near. */
+        val BLUETOOTH = Radio(floor = -98.0, loud = -96.0, loudSd = 7.0, shade = 4.5, noise = 3.5, front = 1.0, missed = 0.06, again = 60.0, first = 0.6)
     }
 }

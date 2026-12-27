@@ -778,18 +778,19 @@ class ScanForegroundService : Service() {
      * Location is needed for GPS tagging, follower alerts, trace recording and
      * known-camera warnings. While recording or watching for cameras, GPS fixes
      * come every ~3 s / 5 m; otherwise balanced fixes every ~20 s / 25 m to save battery.
-     * While a flagged device is in range (pinpointing on, or its direction being worked out), every second.
+     * While a flagged device is in range (pinpointing on), and all the time you drive with directions on, every second:
+     * your place, speed and course are what a hit's direction is worked out from ([Direction]).
      */
     @SuppressLint("MissingPermission") // checked by hasFineLocation()
     fun updateLocationUpdates() {
         val now = System.currentTimeMillis()
-        val locating = Prefs.pinpointFlagged(this) && now < locatingUntil || Direction.enabled && directionGps
+        val locating = Prefs.pinpointFlagged(this) && now < locatingUntil || Direction.enabled && (directionGps || now < drivingUntil)
         val wanted = hasFineLocation() &&
             (Direction.enabled || Prefs.gpsTaggingEnabled(this) || Prefs.followerAlerts(this) || TripRecorder.isRecording || knownAlprActive() ||
                 mapVisible || onlineActive() || locating)
         // Frequent fixes while recording a trace or watching for known cameras
         // (at highway speed a 20 s interval could skip right past one).
-        val fast = TripRecorder.isRecording || knownAlprActive() || mapVisible || locating || Direction.enabled && now < drivingUntil
+        val fast = TripRecorder.isRecording || knownAlprActive() || mapVisible || locating
         val mode = when { locating -> 2; fast -> 1; else -> 0 }
         val lm = getSystemService(LOCATION_SERVICE) as LocationManager
         if (locationListening && (!wanted || mode != locationMode)) {
@@ -1090,7 +1091,7 @@ class ScanForegroundService : Service() {
     private var directionJob: Job? = null
     /** Something is being followed: the position is asked for every second ([updateLocationUpdates]). */
     @Volatile private var directionGps = false
-    /** Until then you count as driving: precise fixes keep coming, so the next hit starts with a course and a speed. */
+    /** Until then you count as driving: a fix a second, so the next hit starts with where you are, your course and your speed. */
     @Volatile private var drivingUntil = 0L
 
     /** Your fix, for [Direction]: when it was taken by this phone's clock, not when it arrived. */

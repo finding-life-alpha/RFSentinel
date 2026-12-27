@@ -1241,12 +1241,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         val direction = add("Police hits: ahead, behind or with you", Prefs.hitDirection(this),
             "While you drive, police-type hits (in-car WiFi, vehicle routers like Cradlepoint and AirLink, Axon Bluetooth) " +
-                "say whether they are ahead, behind you, or moving with you: on the live read card, in the list, on the radar and in the car, " +
-                "and out loud with voice alerts on. It is worked out from how the signal changes along your GPS track, so it needs precise " +
-                "location and a moving car.\n\n" +
-                "\"Likely\" (a ? in the list) was right about 5 times in 6 on recorded drives, a plain answer about 19 in 20. Passing something " +
-                "shows within a few seconds; moving with you takes up to a mile together to be sure of. A car overtaking you can read as ahead " +
-                "until it is past.\n\nBluetooth only from 15 mph.")
+                "show whether they are ahead, behind you, or moving with you, and how sure that is out of 100: on the live read card, in the " +
+                "list, on the radar and in the car, and out loud with voice alerts on once it is 80 or more.\n\n" +
+                "It is worked out again every second from how the signal changes along your GPS track (where you are, how fast, which way), " +
+                "so it needs precise location and a moving car. Once there is a direction it stays as long as the hit is in the list, and " +
+                "changes when something new says otherwise. While the hit isn't being heard its colour is paler, and your own movement and the " +
+                "silence go on updating it.\n\n" +
+                "On recorded drives the number meant what it says: at 70 it was right about 7 times in 10, at 90 about 9 in 10. Passing " +
+                "something shows within a few seconds; moving with you takes up to a mile together to be sure of. A car that overtakes you " +
+                "is the hard one: it can read as the wrong side.\n\nBluetooth starts at 15 mph. Slower than that, its direction stays but " +
+                "only follows how you move.")
         val frontRear = add("USB WiFi: antennas point front and rear", Prefs.usbFrontRear(this),
             "Only for an adapter whose two antennas point different ways: the first (path A) ahead, the second (path B) to the rear. " +
                 "Their difference then says ahead or behind directly. Leave it off for a normal adapter: it would give wrong answers.")
