@@ -7,7 +7,7 @@ Cradlepoints), which the drives found almost entirely on 5 GHz channels 149-165.
 receive-only, like the app itself. None of it has been reviewed or merged upstream.
 
 Each build lives on its own branch, on top of the upstream release it was made from, so the code that made each
-APK is exactly what's on its branch. `main` is upstream's plus this changelog. The APKs, with checksums and install
+APK is exactly what's on its branch. `main` is upstream's plus this changelog and the section on top of the README. The APKs, with checksums and install
 notes, are on the `field/apk` branch.
 
 | Build | Branch | Based on | APK (on the `field/apk` branch) | What it is |

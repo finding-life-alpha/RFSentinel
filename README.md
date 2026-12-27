@@ -1,4 +1,58 @@
-> **Unofficial field builds.** This is a fork of [CIS-C0/RFSentinel](https://github.com/CIS-C0/RFSentinel) with experimental builds for a car setup with a USB WiFi adapter: police-first channel hopping and lock-on (branch `field/lockon`), an ESP32 antenna array and car antenna designs (`field/antenna-array`), and a directional-antenna sweep (`field/directional-antenna`). What changed and why: [FIELD-CHANGELOG.md](FIELD-CHANGELOG.md). APKs are on the `field/apk` branch. Not affiliated with or reviewed by upstream.
+> **Unofficial field builds.** This is a fork of [CIS-C0/RFSentinel](https://github.com/CIS-C0/RFSentinel) with experimental builds for a car setup with a USB WiFi adapter: ahead / behind / moving with you for police-type hits (branch [`field/direction`](https://github.com/abliter8ed/RFSentinel/tree/field/direction), the current one), police-first channel hopping and lock-on ([`field/lockon`](https://github.com/abliter8ed/RFSentinel/tree/field/lockon)), an ESP32 antenna array and car antenna designs ([`field/antenna-array`](https://github.com/abliter8ed/RFSentinel/tree/field/antenna-array)), and a directional-antenna sweep ([`field/directional-antenna`](https://github.com/abliter8ed/RFSentinel/tree/field/directional-antenna)). What changed and why: [FIELD-CHANGELOG.md](FIELD-CHANGELOG.md). APKs are on the [`field/apk`](https://github.com/abliter8ed/RFSentinel/tree/field/apk) branch. Not affiliated with or reviewed by upstream.
+
+<h2 align="center">New in this fork: ahead, behind or moving with you</h2>
+
+<p align="center">
+  Every police-type hit shows which way it is from you, and how sure the app is of that, out of 100.
+  It updates every second as you drive.
+</p>
+
+<p align="center">
+  <img src="docs/field/direction-demo.gif" width="400" alt="Animation of a car on a road with the app's live card underneath. Passing a parked car, the card goes from Ahead 82% to Behind you 88%. With a car going the same way it goes from Ahead 87% to Moving with you 97%." />
+</p>
+
+| The app says | What it means |
+|---|---|
+| ▲ **Ahead 82%** | In front of you: parked, oncoming or leading you |
+| ▼ **Behind you 88%** | You passed it |
+| ◆ **Moving with you 97%** | Going your way at about your speed |
+
+**How it knows.** One antenna can't hear direction, but your own movement gives it away. Every second the app compares
+your GPS position, speed and course with how the signal rises, fades or goes quiet. Something parked gets stronger as you
+close in and fades once you pass; something going your way hardly changes.
+
+**How far to trust the number.** Checked on 1,500 recorded passes of fixed WiFi transmitters at driving speed: a 65 was
+right 65% of the time, a 75 was right 78%, an 84 was right 89% and a 93 was right 95%.
+
+**In the list** the direction comes first on every row. After *With you*, the second arrow is the side it's on:
+
+<p align="center">
+  <img src="docs/field/direction-list.png" width="400" alt="Three made-up list entries: a Sierra Wireless AirLink marked Ahead 88%, an Axon in-car WiFi marked With you 91% and a Cradlepoint router marked Behind 97%." />
+</p>
+
+**Also in this fork**, for a USB WiFi adapter with an RTL8812BU / 8822BU chip (such as the TP-Link Archer T3U Plus):
+
+- **Lock-on.** When the adapter hears a police-type hit it stays on that channel and reads it about ten times a second,
+  so the app can say whether you're getting closer or farther.
+- **Police channels first.** It spends about 60% of its time on 5 GHz channels 149-165 instead of 24%. On the test drives
+  30 of 32 AirLink and Axon vehicle units were there.
+
+**Limits**
+
+- Direction hasn't been tested live on the road yet. The figures come from replaying recorded drives.
+- A car that overtakes you often reads as behind you: in simulation the side was right only about 4 times in 10.
+- Axon Bluetooth only counts at 15 mph or more, and was only checked in simulation.
+- Only police-type hits get a direction. Trackers and your own watchlist entries don't.
+
+**Get it.** The source is on [`field/direction`](https://github.com/abliter8ed/RFSentinel/tree/field/direction). Build it
+with `./gradlew -Prfs.foss=true :app:assembleFossLockon`; there is no ready-made APK with direction yet, and the one on
+[`field/apk`](https://github.com/abliter8ed/RFSentinel/tree/field/apk) is the 13 December lock-on build. More: [how direction works](https://github.com/abliter8ed/RFSentinel/blob/field/direction/docs/lockon/DIRECTION.md),
+[how lock-on works](https://github.com/abliter8ed/RFSentinel/blob/field/direction/docs/lockon/LOCKON.md),
+[changelog](FIELD-CHANGELOG.md).
+
+---
+
+<p align="center"><sub>The original RF Sentinel README follows.</sub></p>
 
 <h1 align="center">RF Sentinel</h1>
 <h3 align="center">BLE &amp; WiFi police scanner for Android</h3>
