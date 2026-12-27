@@ -1225,6 +1225,46 @@ class SettingsActivity : AppCompatActivity() {
         setBackgroundResource(android.util.TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, it, true) }.resourceId)
     }
 
+    /**
+     * Under lock-on: ahead, behind or moving with you, and the adapter with an antenna each way. Built here, not in the
+     * layout: its generated binding can't take more views (255 constructor parameters).
+     */
+    private fun addDirectionSwitches() {
+        val above = binding.usbLockOnSwitch
+        val section = above.parent as? android.widget.LinearLayout ?: return
+        var at = section.indexOfChild(above) + 1
+        fun add(label: String, on: Boolean, note: String): SwitchMaterial {
+            val sw = SwitchMaterial(this).apply { text = label; isChecked = on }
+            section.addView(sw, at++, android.widget.LinearLayout.LayoutParams(above.layoutParams as android.widget.LinearLayout.LayoutParams))
+            info(sw, note)
+            return sw
+        }
+        val direction = add("Police hits: ahead, behind or with you", Prefs.hitDirection(this),
+            "While you drive, police-type hits (in-car WiFi, vehicle routers like Cradlepoint and AirLink, Axon Bluetooth) " +
+                "say whether they are ahead, behind you, or moving with you: on the live read card, in the list, on the radar and in the car, " +
+                "and out loud with voice alerts on. It is worked out from how the signal changes along your GPS track, so it needs precise " +
+                "location and a moving car.\n\n" +
+                "\"Likely\" (a ? in the list) was right about 5 times in 6 on recorded drives, a plain answer about 19 in 20. Passing something " +
+                "shows within a few seconds; moving with you takes up to a mile together to be sure of. A car overtaking you can read as ahead " +
+                "until it is past.\n\nBluetooth only from 15 mph.")
+        val frontRear = add("USB WiFi: antennas point front and rear", Prefs.usbFrontRear(this),
+            "Only for an adapter whose two antennas point different ways: the first (path A) ahead, the second (path B) to the rear. " +
+                "Their difference then says ahead or behind directly. Leave it off for a normal adapter: it would give wrong answers.")
+        frontRear.isEnabled = direction.isChecked
+        // Both live, also while scanning; what is being followed starts over.
+        direction.setOnCheckedChangeListener { _, on ->
+            Prefs.setHitDirection(this, on)
+            com.rfsentinel.app.detect.Direction.enabled = on
+            com.rfsentinel.app.detect.Direction.reset()
+            frontRear.isEnabled = on
+        }
+        frontRear.setOnCheckedChangeListener { _, on ->
+            Prefs.setUsbFrontRear(this, on)
+            com.rfsentinel.app.detect.Direction.frontRear = on
+            com.rfsentinel.app.detect.Direction.reset()
+        }
+    }
+
     /** Puts an ⓘ at the end of [view]'s row, where it already sits. */
     private fun info(view: View, text: String, title: String? = null) {
         val parent = view.parent as? android.view.ViewGroup ?: return
@@ -1325,6 +1365,7 @@ class SettingsActivity : AppCompatActivity() {
             "it holds that channel and reads it about ten times a second, with a quick look at the other channels every second or so. " +
             "The live read card then says LOCKED ON with the signal's slope: closer, farther, or past it. Ends when it goes quiet for 8 s, " +
             "after 3 minutes (1 minute's rest), or with the card's \u2715.")
+        addDirectionSwitches()
         info(binding.detectorSoundSwitch, "Alerts use radar-detector tones (Ka, K and X) and say \"GPS connected\" when the first GPS fix comes in.")
         info(binding.gpsVoiceSwitch, "With the radar-detector sound: says \"GPS connected\" when the GPS locks, and again when it comes back after losing the fix.")
         info(binding.dedupeLabel, "The same device won't alert again until this many minutes have passed.")

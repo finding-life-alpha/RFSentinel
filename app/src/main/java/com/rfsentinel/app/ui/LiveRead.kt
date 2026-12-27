@@ -43,7 +43,10 @@ object LiveRead {
         /** Locked on ([com.rfsentinel.app.usb.LockOn]): channel, readings a second and slope, e.g. "ch 157 · 9/s · +1.8 dB/s". */
         val lock: String? = null,
         /** Locked on and the signal peaked well above where it is now: you passed it. */
-        val passed: Boolean = false
+        val passed: Boolean = false,
+        /** Ahead, behind or moving with you ([com.rfsentinel.app.detect.Direction]), null while that isn't clear; [directionPending]: being worked out. */
+        val direction: com.rfsentinel.app.detect.Direction.Read? = null,
+        val directionPending: Boolean = false
     )
 
     private const val TICK_MS = 1_000L
@@ -319,7 +322,8 @@ object LiveRead {
             val dir = if (l.passed) 2 else l.direction
             if (dir != 0 && dir != cueDir && now - cueAt >= CUE_GAP_MS) {
                 cueAt = now
-                cueContext?.let { AlertPlayer.lockTrend(it, dir) }
+                // With directions on, "Behind you" says the passing.
+                cueContext?.let { AlertPlayer.lockTrend(it, dir, voice = dir != 2 || !com.rfsentinel.app.detect.Direction.follows(l.mac, com.rfsentinel.app.detect.Direction.Heard.USB)) }
             }
             // A turn is cued once; steady for a while, the next turn is news again.
             if (dir != 0) { cueDir = dir; steadySince = 0L }
@@ -352,7 +356,9 @@ object LiveRead {
             color = hit?.category?.colorArgb ?: NO_FLAG_COLOR,
             rssi = s?.rssi?.takeIf { heard },
             distanceM = s?.distanceM?.takeIf { heard && it > 0 },
-            trend = if (heard) trend(s!!) else 0
+            trend = if (heard) trend(s!!) else 0,
+            direction = if (mode == Mode.LOCATE) null else com.rfsentinel.app.detect.Direction.read(liveMac, now),
+            directionPending = mode != Mode.LOCATE && com.rfsentinel.app.detect.Direction.workingOn(liveMac, now)
         )
     }
 
@@ -434,9 +440,14 @@ internal class LiveReadCard(private val b: ViewLiveReadBinding) {
             r.distanceM?.let { DeviceIntel.formatDistance(it) + " (rough)" },
             // Walked past it: where it was strongest says more than "farther".
             r.passedM?.let { "▼ strongest ${DeviceIntel.formatDistance(it.toDouble())} back" }
-                ?: (if (r.passed) "▼ past it, moving away" else null)
-                ?: when (r.trend) { 1 -> "▲ closer"; -1 -> "▼ farther"; else -> if (r.lock != null) "● steady" else null }
+                ?: (if (r.passed && r.direction == null) "▼ past it, moving away" else null)
+                // Under a direction line, whose arrows mean ahead and behind: words only.
+                ?: if (r.direction != null || r.directionPending) when (r.trend) { 1 -> "getting closer"; -1 -> "getting farther"; else -> null }
+                else when (r.trend) { 1 -> "▲ closer"; -1 -> "▼ farther"; else -> if (r.lock != null) "● steady" else null }
         ).joinToString(" · ")
+        b.liveDirection.text = r.direction?.line ?: "Ahead or behind: working it out"
+        b.liveDirection.setTextColor(r.direction?.colorArgb ?: 0xFF9AA5AD.toInt())
+        b.liveDirection.visibility = if (r.direction != null || r.directionPending) View.VISIBLE else View.GONE
         b.liveSweep.text = r.sweep
         b.liveSweep.visibility = if (r.sweep == null) View.GONE else View.VISIBLE
         val level = VisualMode.dbmLevel(r.rssi)

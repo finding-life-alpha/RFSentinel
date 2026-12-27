@@ -698,6 +698,12 @@ object Prefs {
     /** USB WiFi: hold a police-type hit's channel and read it about ten times a second (closer / farther). */
     fun usbLockOn(context: Context): Boolean = bool(context, "usb_lock_on", true)
     fun setUsbLockOn(context: Context, value: Boolean) = setBool(context, "usb_lock_on", value)
+    /** Police-type hits say whether they are ahead, behind or moving with you ([com.rfsentinel.app.detect.Direction]). */
+    fun hitDirection(context: Context): Boolean = bool(context, "hit_direction", true)
+    fun setHitDirection(context: Context, value: Boolean) = setBool(context, "hit_direction", value)
+    /** USB WiFi: the adapter's two antennas point ahead (path A) and back (path B). */
+    fun usbFrontRear(context: Context): Boolean = bool(context, "usb_front_rear", false)
+    fun setUsbFrontRear(context: Context, value: Boolean) = setBool(context, "usb_front_rear", value)
     fun setUsbQuickClear(context: Context, value: Boolean) = setBool(context, "usb_quick_clear", value)
 
     /** Radar-detector sound style: Ka / K / X style tones, startup sweep, "GPS connected", short voice. */

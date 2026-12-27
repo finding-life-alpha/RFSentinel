@@ -33,9 +33,10 @@ class RadarView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     /** [bearing]: compass degrees from you to the device and [distanceM] how far, when its position is known.
-     *  [ageMs]: since it was last heard (the blip fades). */
+     *  [ageMs]: since it was last heard (the blip fades). [lean]: no position, but which way it is from the way you drive
+     *  ([com.rfsentinel.app.detect.Direction]): 0 ahead, 180 behind, 90 with you on no clear side. */
     data class Blip(val mac: String, val rssi: Int, val color: Int, val flagged: Boolean, val label: String?,
-                    val bearing: Float? = null, val distanceM: Float? = null, val ageMs: Long = 0L)
+                    val bearing: Float? = null, val distanceM: Float? = null, val ageMs: Long = 0L, val lean: Int? = null)
 
     var onBlipClick: ((Blip) -> Unit)? = null
     /** Pinpoint is off in Settings: located alerts can't show, and the footer says how to turn it on. */
@@ -57,6 +58,7 @@ class RadarView @JvmOverloads constructor(
     private val placed = ArrayList<RectF>()
     private var directional = false
     private var unplaced = false
+    private var leaning = false
 
     private val compass = Compass(context)
     private val fusion = HeadingFusion()
@@ -162,7 +164,8 @@ class RadarView @JvmOverloads constructor(
         labelled = items.filter { it.b.flagged && it.title != null }.sortedByDescending { it.b.rssi }
         if (xs.size < items.size) { xs = FloatArray(items.size); ys = FloatArray(items.size) }
         directional = list.any { it.bearing != null }
-        unplaced = list.any { it.flagged && it.bearing == null }
+        unplaced = list.any { it.flagged && it.bearing == null && it.lean == null }
+        leaning = list.any { it.lean != null && it.bearing == null }
         val alerts = list.count { it.flagged }
         contentDescription = "Radar: ${list.size} devices, $alerts alerts" + labelled.filter { it.detail != null }
             .joinToString("") { ", ${it.title} ${it.detail}" }
@@ -198,6 +201,14 @@ class RadarView @JvmOverloads constructor(
     /** Screen angle (0 = right, clockwise) of a compass bearing, with up = [heading] or north. */
     private fun screenAngle(bearing: Float) = Math.toRadians((bearing - (heading ?: 0f) - 90f).toDouble())
 
+    /** Screen angle of a blip that is only known to be ahead (0), behind (180) or beside you (90, either side): spread a little by its address, so two don't cover each other. */
+    private fun leanAngle(lean: Int, mac: String): Double {
+        val h = mac.hashCode() and 0x7fffffff
+        val course = lastFix?.takeIf { it.hasBearing() }?.bearing ?: heading ?: 0f
+        val side = if (lean == 90 && h / 45 % 2 == 1) -90 else lean
+        return screenAngle(course + side + (h % 45 - 22))
+    }
+
     /** Where each blip goes now, into [xs] / [ys] (the heading turns the located ones). */
     private fun place() {
         val cx = cx(); val cy = cy(); val rad = radius()
@@ -205,6 +216,7 @@ class RadarView @JvmOverloads constructor(
             val r = rad * rssiToFraction(it.b.rssi)
             // A made-up angle: still on screen, or turned with north as if it were a bearing (same place facing north).
             val a = it.b.bearing?.let { screenAngle(it) }
+                ?: it.b.lean?.let { l -> leanAngle(l, it.b.mac) }
                 ?: if (spinDots) screenAngle(Math.toDegrees(angleOf(it.b.mac)).toFloat() + 90f) else angleOf(it.b.mac)
             xs[i] = cx + (r * cos(a)).toFloat()
             ys[i] = cy + (r * sin(a)).toFloat()
@@ -315,6 +327,7 @@ class RadarView @JvmOverloads constructor(
         return when {
             directional && heading != null && compass.unreliable && !fusion.gpsSet(now) ->
                 pick("Compass needs calibrating: wave the phone in a figure 8", "Calibrate: wave phone in a figure 8")
+            leaning -> pick("Alerts at the top are ahead, at the bottom behind you", "Top: ahead · bottom: behind you")
             pinpointOff && unplaced -> pick("Pinpoint is off: Settings › Location shows where alerts are", "Pinpoint off: Settings › Location")
             unplaced && compass.degrees != null -> pick("Turn around slowly, phone in front of you, to place alerts", "Turn around slowly to place alerts")
             directional -> pick("Closer = stronger signal · lines point to located alerts", "Lines point to located alerts")

@@ -97,6 +97,8 @@ class MonitorFrames {
             s.channel = ch; s.lastSeen = now
             // Lock-on: every reading of the followed access point, as it comes ([LockOn]).
             if (rssi != null && m == LockOn.mac) LockOn.sample(rssi, now)
+            // Ahead, behind or moving with you: every reading of every police-type hit being followed ([Direction]).
+            if (rssi != null) com.rfsentinel.app.detect.Direction.sample(m, rssi, now, pathA, pathB)
             s.winHits++
             if (rssi != null) { s.winMeasured++; s.winSum += rssi; if (rssi > s.winMax) s.winMax = rssi }
             if (sent && (pathA != null || pathB != null)) {

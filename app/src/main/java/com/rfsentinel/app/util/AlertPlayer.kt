@@ -200,9 +200,9 @@ object AlertPlayer {
     /**
      * Lock-on ([com.rfsentinel.app.usb.LockOn]): the followed police hit's signal turned. [direction] 1 getting closer
      * (two rising chirps), -1 moving away (one falling sweep), 2 past it (two falling sweeps). Same rules as the alert
-     * beeps; spoken too ("Closer", "Farther", "Passing") when voice alerts are on.
+     * beeps; spoken too ("Closer", "Farther", "Passing") when voice alerts are on, unless [voice] is off.
      */
-    fun lockTrend(context: Context, direction: Int) {
+    fun lockTrend(context: Context, direction: Int, voice: Boolean = true) {
         val inCar = CarState.connected
         if (Prefs.alertsSilenced(context) || !Prefs.soundEnabled(context) || !(inCar || ringerAllowsSound(context))) return
         if (System.currentTimeMillis() < alertSoundUntil) return
@@ -213,7 +213,20 @@ object AlertPlayer {
             else -> return
         }
         Beeper.playTones(toneAttributes(context, inCar), tones)
-        callout(context, when (direction) { 1 -> "Closer"; -1 -> "Farther"; else -> "Passing" })
+        if (voice) callout(context, when (direction) { 1 -> "Closer"; -1 -> "Farther"; else -> "Passing" })
+    }
+
+    /**
+     * A police-type hit's direction became clear ([com.rfsentinel.app.detect.Direction]): "Ahead", "Behind you" or "Moving
+     * with you, behind", spoken when voice alerts are on. Moving with you also has a sound of its own, three short even
+     * beeps: it is the one state that isn't over in a few seconds.
+     */
+    fun direction(context: Context, read: com.rfsentinel.app.detect.Direction.Read) {
+        val inCar = CarState.connected
+        if (read.where == com.rfsentinel.app.detect.Direction.Where.WITH && !Prefs.alertsSilenced(context) && Prefs.soundEnabled(context) &&
+            (inCar || ringerAllowsSound(context)) && System.currentTimeMillis() >= alertSoundUntil)
+            Beeper.playTones(toneAttributes(context, inCar), List(3) { Beeper.Tone(90, 1_250.0, 1_250.0, 70) })
+        callout(context, read.text)
     }
 
     /**

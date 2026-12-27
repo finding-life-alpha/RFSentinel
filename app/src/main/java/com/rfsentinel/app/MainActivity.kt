@@ -925,7 +925,10 @@ class MainActivity : AppCompatActivity() {
             // Alerts first: with a long-range antenna on All, an alert can sit past the 200th row and never show.
             binding.radarView.setBlips(visible.sortedByDescending { com.rfsentinel.app.ui.LiveWindow.alerting(it, now) }.take(200).map { s ->
                 val alert = com.rfsentinel.app.ui.LiveWindow.alerting(s, now)
-                val at = if (alert && fix != null) knownPosition(s, fix.latitude, fix.longitude) else null
+                val direction = if (alert) com.rfsentinel.app.detect.Direction.read(s.mac, now) else null
+                // Moving with you: the spot its signal pointed to is where it was.
+                val at = if (alert && fix != null && direction?.where != com.rfsentinel.app.detect.Direction.Where.WITH)
+                    knownPosition(s, fix.latitude, fix.longitude) else null
                 // Placed by your turns and kept placed as you walk, or the device being located once its sweep locked.
                 val tracked = if (alert && at == null) com.rfsentinel.app.ui.RadarTrack.place(s.mac, now) else null
                 val swept = if (at == null && tracked == null) com.rfsentinel.app.ui.LiveRead.sweptBearing(s.mac) else null
@@ -937,7 +940,7 @@ class MainActivity : AppCompatActivity() {
                     at?.let { com.rfsentinel.app.alpr.KnownCameras.bearingTo(fix!!.latitude, fix.longitude, it.first, it.second).toFloat() }
                         ?: tracked?.bearing ?: swept,
                     at?.let { DeviceRegistry.metersBetween(fix!!.latitude, fix.longitude, it.first, it.second).toFloat() } ?: tracked?.distanceM,
-                    now - s.lastSeen
+                    now - s.lastSeen, direction?.let { it.lean ?: 90 }
                 )
             } + radio)
         }
@@ -1507,8 +1510,11 @@ class MainActivity : AppCompatActivity() {
             confidence = best?.confidence?.takeIf { !whitelisted },
             canMute = alert,
             muted = muted,
-            badges = listOfNotNull(com.rfsentinel.app.ui.DeviceRows.status(s.history)
-                ?.takeIf { alert && statusColours && com.rfsentinel.app.ui.LiveWindow.inRange(s, now) })
+            badges = listOfNotNull(
+                // Ahead, behind or moving with you, while it is heard on the road.
+                if (alert) com.rfsentinel.app.detect.Direction.read(s.mac, now)?.let { it.badge to it.boxArgb } else null,
+                com.rfsentinel.app.ui.DeviceRows.status(s.history)
+                    ?.takeIf { alert && statusColours && com.rfsentinel.app.ui.LiveWindow.inRange(s, now) })
         )
     }
 
