@@ -1,4 +1,4 @@
-> **Unofficial field builds.** This is a fork of [CIS-C0/RFSentinel](https://github.com/CIS-C0/RFSentinel) with experimental builds for a car setup with a USB WiFi adapter: ahead / behind / moving with you for police-type hits (branch [`field/direction`](https://github.com/abliter8ed/RFSentinel/tree/field/direction), the current one), police-first channel hopping and lock-on ([`field/lockon`](https://github.com/abliter8ed/RFSentinel/tree/field/lockon)), an ESP32 antenna array and car antenna designs ([`field/antenna-array`](https://github.com/abliter8ed/RFSentinel/tree/field/antenna-array)), and a directional-antenna sweep ([`field/directional-antenna`](https://github.com/abliter8ed/RFSentinel/tree/field/directional-antenna)). What changed and why: [FIELD-CHANGELOG.md](FIELD-CHANGELOG.md). APKs are on the [`field/apk`](https://github.com/abliter8ed/RFSentinel/tree/field/apk) branch. Not affiliated with or reviewed by upstream.
+> **Unofficial field builds.** This is a fork of [CIS-C0/RFSentinel](https://github.com/CIS-C0/RFSentinel) with experimental builds for a car setup with a USB WiFi adapter: ahead / behind / moving with you for police-type hits (branch [`field/direction`](https://github.com/finding-life-alpha/RFSentinel/tree/field/direction), the current one), police-first channel hopping and lock-on ([`field/lockon`](https://github.com/finding-life-alpha/RFSentinel/tree/field/lockon)), an ESP32 antenna array and car antenna designs ([`field/antenna-array`](https://github.com/finding-life-alpha/RFSentinel/tree/field/antenna-array)), and a directional-antenna sweep ([`field/directional-antenna`](https://github.com/finding-life-alpha/RFSentinel/tree/field/directional-antenna)). What changed and why: [FIELD-CHANGELOG.md](FIELD-CHANGELOG.md). APKs are on the [`field/apk`](https://github.com/finding-life-alpha/RFSentinel/tree/field/apk) branch. Not affiliated with or reviewed by upstream.
 
 <h2 align="center">New in this fork: ahead, behind or moving with you</h2>
 
@@ -44,10 +44,10 @@ right 65% of the time, a 75 was right 78%, an 84 was right 89% and a 93 was righ
 - Axon Bluetooth only counts at 15 mph or more, and was only checked in simulation.
 - Only police-type hits get a direction. Trackers and your own watchlist entries don't.
 
-**Get it.** The source is on [`field/direction`](https://github.com/abliter8ed/RFSentinel/tree/field/direction). Build it
+**Get it.** The source is on [`field/direction`](https://github.com/finding-life-alpha/RFSentinel/tree/field/direction). Build it
 with `./gradlew -Prfs.foss=true :app:assembleFossLockon`; there is no ready-made APK with direction yet, and the one on
-[`field/apk`](https://github.com/abliter8ed/RFSentinel/tree/field/apk) is the 13 December lock-on build. More: [how direction works](https://github.com/abliter8ed/RFSentinel/blob/field/direction/docs/lockon/DIRECTION.md),
-[how lock-on works](https://github.com/abliter8ed/RFSentinel/blob/field/direction/docs/lockon/LOCKON.md),
+[`field/apk`](https://github.com/finding-life-alpha/RFSentinel/tree/field/apk) is the 13 December lock-on build. More: [how direction works](https://github.com/finding-life-alpha/RFSentinel/blob/field/direction/docs/lockon/DIRECTION.md),
+[how lock-on works](https://github.com/finding-life-alpha/RFSentinel/blob/field/direction/docs/lockon/LOCKON.md),
 [changelog](FIELD-CHANGELOG.md).
 
 ---
