@@ -37,6 +37,9 @@ val radioReferenceKey: String = localProps.getProperty("RADIOREFERENCE_APP_KEY",
 // True for a FOSS-only build (see settings.gradle.kts): no full flavor, no Mapbox SDK, no Mapbox server.
 val fossOnly = (gradle as ExtensionAware).extra["fossOnly"] as Boolean
 
+/** A field build that installs over the release app instead of next to it (see the lockon build type). */
+val updateCode = providers.gradleProperty("rfs.update").orNull?.toInt()
+
 // APKs come out as RFSentinel-v<versionName>-<buildType>.apk
 base.archivesName.set("RFSentinel-v$appVersionName")
 
@@ -48,7 +51,7 @@ android {
         applicationId = "com.rfsentinel.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = appVersionCode
+        versionCode = updateCode ?: appVersionCode
         versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -118,8 +121,10 @@ android {
         create("lockon") {
             initWith(getByName("release"))
             isMinifyEnabled = false
-            applicationIdSuffix = ".lockon"
-            versionNameSuffix = "-lockon"
+            // -Prfs.update=<version code>: the same build under the release app's own name, to install over a copy signed with
+            // the same key (lockon-keystore.properties).
+            if (updateCode == null) applicationIdSuffix = ".lockon"
+            versionNameSuffix = if (updateCode == null) "-lockon" else "-lockon-direction"
             signingConfig = signingConfigs.findByName("lockon") ?: signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
