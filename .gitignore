@@ -11,6 +11,7 @@ captures/
 # Release signing - never commit
 keystore/
 keystore.properties
+lockon-keystore.properties
 
 # Raw registry downloads for tools/gen_assets.py
 tools/data/
