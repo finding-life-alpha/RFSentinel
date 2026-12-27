@@ -193,12 +193,27 @@ object Direction {
         t.lastAt = now; t.takenAt = at
     }
 
+    /** One tick at a time; the lock of everything else is only held for moments, so neither the screen nor the driver waits for the sums. */
+    private val ticking = Any()
+
     /**
      * Moves every track on to [now]; call it about once a second. [holding]: the address the adapter holds the channel of
      * ([com.rfsentinel.app.usb.LockOn]), so silence from it counts; [locked]: it holds some channel. Returns lines for the log.
      */
+    fun tick(now: Long, holding: String? = null, locked: Boolean = holding != null): List<String> = synchronized(ticking) {
+        val lines = ArrayList<String>()
+        for ((t, second) in seconds(now, holding, locked)) {
+            val odds = t.filter.step(second) ?: continue
+            synchronized(this) {
+                if (tracks[key(t.mac, t.heard)] === t) { settle(t, odds, second, now); if (now - t.lastAt <= SHOW_MS) lines += line(t, odds) }
+            }
+        }
+        lines
+    }
+
+    /** The second up to [now] as each track heard it; empty while your position isn't known. */
     @Synchronized
-    fun tick(now: Long, holding: String? = null, locked: Boolean = holding != null): List<String> {
+    private fun seconds(now: Long, holding: String?, locked: Boolean): List<Pair<Track, AheadBehind.Second>> {
         if (now < tickAt) { forgetAll(); tickAt = 0L } // the phone's clock was set back
         val dt = (now - tickAt) / 1000.0
         if (tickAt != 0L && dt < 0.4) return emptyList()
@@ -212,48 +227,44 @@ object Direction {
         // Where you are now: the last fix, moved on for the time since.
         val late = (now - fixAt) / 1000.0
         val x = fx + ux * speed * late; val y = fy + uy * speed * late
-        val lines = ArrayList<String>()
         val slow = speed < WEARABLE_MIN_MS
-        val it = tracks.values.iterator()
-        while (it.hasNext()) {
-            val t = it.next()
+        val work = ArrayList<Pair<Track, AheadBehind.Second>>()
+        val each = tracks.values.iterator()
+        while (each.hasNext()) {
+            val t = each.next()
             if (t.wearable) {
                 if (!slow) t.slowSince = 0L
                 else if (t.slowSince == 0L) t.slowSince = now
-                else if (now - t.slowSince > SLOW_MS) { it.remove(); continue }
+                else if (now - t.slowSince > SLOW_MS) { each.remove(); continue }
             }
             val n = t.count
-            val level = if (n > 0) 10 * log10(t.sum / n) else null
             val listening = when (t.heard) {
                 Heard.USB -> if (holding != null && holding.equals(t.mac, ignoreCase = true)) 1.0 else if (locked) 0.1 else 0.4
                 else -> 1.0
             }
-            val odds = t.filter.step(AheadBehind.Second(step, x, y, ux, uy, speed, level, n.coerceAtLeast(1),
+            work += t to AheadBehind.Second(step, x, y, ux, uy, speed, if (n > 0) 10 * log10(t.sum / n) else null, n.coerceAtLeast(1),
                 if (n > 0) (t.age / n).coerceIn(0.0, 4.0) else 0.0, listening,
-                if (frontRear && t.heard == Heard.USB && t.diffs > 0) t.diff / t.diffs else null))
-            t.sum = 0.0; t.count = 0; t.age = 0.0; t.diff = 0.0; t.diffs = 0
-            t.level = level; t.readings = n
-            // Only a clearly louder second moves the mark: one that stays with you beats its best by a hair now and then.
-            if (level != null && level > t.peak + 2) { t.peak = level; t.peakM = t.filter.driven }
-            if (odds != null) { settle(t, odds, now); if (now - t.lastAt <= SHOW_MS) lines += line(t, odds) }
+                if (frontRear && t.heard == Heard.USB && t.diffs > 0) t.diff / t.diffs else null)
+            t.readings = n; t.sum = 0.0; t.count = 0; t.age = 0.0; t.diff = 0.0; t.diffs = 0
         }
         renew()
-        return lines
+        return work
     }
 
-    /** What [t] shows from now on, given [o]. */
-    private fun settle(t: Track, o: AheadBehind.Odds, now: Long) {
-        t.odds = o
+    /** What [t] shows from now on, given [o] after [s]. */
+    private fun settle(t: Track, o: AheadBehind.Odds, s: AheadBehind.Second, now: Long) {
+        t.odds = o; t.level = s.level
+        // Only a clearly louder second moves the mark: one that stays with you beats its best by a hair now and then.
+        if (s.level != null && s.level > t.peak + 2) { t.peak = s.level; t.peakM = t.filter.driven }
         val was = t.where
         val with = if (t.fixedKind) 0.0 else o.with
         var w = was
         if (w == Where.WITH && with < WITH_OUT || w == Where.AHEAD && o.ahead < OUT || w == Where.BEHIND && o.behind < OUT) w = null
         t.withFor = if (with >= WITH_IN) t.withFor + 1 else 0
-        if (t.withFor >= WITH_TICKS && t.filter.driven - t.peakM >= WITH_AFTER_PEAK_M && speed >= WITH_MIN_MS) w = Where.WITH
+        if (t.withFor >= WITH_TICKS && t.filter.driven - t.peakM >= WITH_AFTER_PEAK_M && s.v >= WITH_MIN_MS) w = Where.WITH
         else if (w != Where.WITH) { if (o.ahead >= IN) w = Where.AHEAD else if (o.behind >= IN) w = Where.BEHIND }
         if (w != was) { t.where = w; t.since = now }
-        val l = t.level
-        if (l != null && t.peak - l >= PASS_DB && max(o.ahead, o.behind) >= 0.9) t.passed = true
+        if (s.level != null && t.peak - s.level >= PASS_DB && max(o.ahead, o.behind) >= 0.9) t.passed = true
         val front = o.withAhead / o.with.coerceAtLeast(1e-9)
         t.side = if (w != Where.WITH || !t.passed) null else if (front >= SIDE) Where.AHEAD else if (1 - front >= SIDE) Where.BEHIND else null
     }
