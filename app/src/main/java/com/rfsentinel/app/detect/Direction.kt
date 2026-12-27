@@ -3,6 +3,7 @@ package com.rfsentinel.app.detect
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.log10
+import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -29,8 +30,8 @@ object Direction {
     enum class Heard { USB, PHONE_WIFI, BLUETOOTH, USB_BLUETOOTH }
 
     /**
-     * What to show. [likely]: leaning that way, not sure yet. [side]: for one moving with you, whether it is ahead of or
-     * behind you, null when that isn't clear. [since]: when it became so.
+     * What to show. [likely]: leaning that way, not sure yet. [side]: for one moving with you that you passed or that passed
+     * you before, whether it is ahead of or behind you now; else null, one antenna can't tell. [since]: when it became so.
      */
     class Read(val where: Where, val likely: Boolean, val side: Where?, val since: Long, val odds: AheadBehind.Odds) {
         /** "Ahead", "Likely behind you", "Moving with you, behind". */
@@ -64,11 +65,17 @@ object Direction {
     private const val WITH_IN = 0.7
     private const val WITH_OUT = 0.55
     private const val WITH_SURE = 0.85
-    private const val SIDE_IN = 0.8
-    private const val SIDE_OUT = 0.6
-    /** "Moving with you" takes this much driving with it at least. */
-    private const val WITH_MIN_M = 150.0
-    private const val WITH_MIN_S = 6.0
+    /** The side of one moving with you: only after a real pass, this much quieter than the loudest second. */
+    private const val PASS_DB = 10.0
+    private const val SIDE = 0.8
+    /**
+     * "Moving with you" has to hold for this many seconds, and this far on from where it was loudest: something you pass
+     * at a distance also stays much the same for a moment, right beside you.
+     */
+    private const val WITH_TICKS = 4
+    private const val WITH_AFTER_PEAK_M = 200.0
+    /** Only while you move: at a light everything around you stays with you. */
+    private const val WITH_MIN_MS = 3.0
     /** Unheard this long: nothing shown any more; and forgotten. */
     const val SHOW_MS = 12_000L
     private const val FORGET_MS = 40_000L
@@ -90,6 +97,10 @@ object Direction {
         var where: Where? = null; var side: Where? = null; var since = 0L; var odds: AheadBehind.Odds? = null
         var said: Where? = null
         var level: Double? = null; var readings = 0
+        /** Seconds in a row "with you" held; the loudest second so far, and metres driven then. */
+        var withFor = 0; var peak = -200.0; var peakM = 0.0
+        /** It went by: loud and near, then clearly quieter with its side known. */
+        var passed = false
     }
 
     private val tracks = LinkedHashMap<String, Track>()
@@ -145,6 +156,8 @@ object Direction {
             Heard.PHONE_WIFI -> AheadBehind.PHONE_WIFI
             Heard.BLUETOOTH, Heard.USB_BLUETOOTH -> AheadBehind.BLUETOOTH
         }
+        // The first one after a while: time starts with it, not with the last thing followed.
+        if (tracks.isEmpty()) tickAt = 0L
         val t = Track(mac.uppercase(), label, heard, wearable, fixedKind, mac.uppercase().hashCode().toLong() * 31 + heard.ordinal + 1, radio)
         tracks[key] = t
         add(t, rssi, now, now, null, null)
@@ -215,6 +228,8 @@ object Direction {
                 if (frontRear && t.heard == Heard.USB && t.diffs > 0) t.diff / t.diffs else null))
             t.sum = 0.0; t.count = 0; t.age = 0.0; t.diff = 0.0; t.diffs = 0
             t.level = level; t.readings = n
+            // Only a clearly louder second moves the mark: one that stays with you beats its best by a hair now and then.
+            if (level != null && level > t.peak + 2) { t.peak = level; t.peakM = t.filter.driven }
             if (odds != null) { settle(t, odds, now); if (now - t.lastAt <= SHOW_MS) lines += line(t, odds) }
         }
         renew()
@@ -228,18 +243,14 @@ object Direction {
         val with = if (t.fixedKind) 0.0 else o.with
         var w = was
         if (w == Where.WITH && with < WITH_OUT || w == Where.AHEAD && o.ahead < OUT || w == Where.BEHIND && o.behind < OUT) w = null
-        if (with >= WITH_IN && t.filter.driven >= WITH_MIN_M && t.filter.seconds >= WITH_MIN_S) w = Where.WITH
+        t.withFor = if (with >= WITH_IN) t.withFor + 1 else 0
+        if (t.withFor >= WITH_TICKS && t.filter.driven - t.peakM >= WITH_AFTER_PEAK_M && speed >= WITH_MIN_MS) w = Where.WITH
         else if (w != Where.WITH) { if (o.ahead >= IN) w = Where.AHEAD else if (o.behind >= IN) w = Where.BEHIND }
         if (w != was) { t.where = w; t.since = now }
-        // Which side of you it keeps to.
-        if (w != Where.WITH) { t.side = null; return }
+        val l = t.level
+        if (l != null && t.peak - l >= PASS_DB && max(o.ahead, o.behind) >= 0.9) t.passed = true
         val front = o.withAhead / o.with.coerceAtLeast(1e-9)
-        t.side = when {
-            front >= SIDE_IN -> Where.AHEAD
-            1 - front >= SIDE_IN -> Where.BEHIND
-            t.side == Where.AHEAD && front >= SIDE_OUT || t.side == Where.BEHIND && 1 - front >= SIDE_OUT -> t.side
-            else -> null
-        }
+        t.side = if (w != Where.WITH || !t.passed) null else if (front >= SIDE) Where.AHEAD else if (1 - front >= SIDE) Where.BEHIND else null
     }
 
     private fun shown(t: Track, now: Long): Read? {

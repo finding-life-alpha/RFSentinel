@@ -96,6 +96,35 @@ class DirectionTest {
         assertTrue(said.toString(), said.count { it.startsWith("Moving with you") } == 1)
     }
 
+    @Test fun oneYouPassedThatFollowsIsWithYouBehind() {
+        // Parked 500 m up the road; pulls out 4 s after you pass, catches up and settles 70 m behind.
+        var with = 0; var behind = 0; var ahead = 0
+        for (seed in 1L..8L) {
+            Direction.reset(); val r = Random(seed); repeat(3) { second(27.0) }
+            val address = "02:00:00:AA:CC:%02X".format(seed); val at = y + 500; follow(address); var other = at; var v = 0.0
+            repeat(140) {
+                second(27.0) {
+                    if (y > at + 100) { v = if (y - other <= 70) 27.0 else minOf(v + 3, 35.0); other += v }
+                    hear(r, address, other - y, 5.0)
+                }
+            }
+            val d = Direction.read(address, now)
+            if (d?.where == Where.WITH) with++
+            if (d?.side == Where.BEHIND) behind++ else if (d?.side == Where.AHEAD) ahead++
+        }
+        assertTrue("with you in $with of 8", with >= 7)
+        assertTrue("behind in $behind, ahead in $ahead of 8", behind >= 4 && ahead <= 1)
+    }
+
+    @Test fun firstHeardAfterALongQuietTime() {
+        // Parked with no new fixes for a minute: the first hit must not be thrown away as if you had come out of a tunnel.
+        repeat(5) { second(10.0) }
+        now += 60_000; follow(); Direction.tick(now)
+        assertTrue(Direction.follows(mac, Heard.USB)); assertTrue(Direction.active(now))
+        repeat(4) { second(15.0) { Direction.sample(mac.lowercase(), -80, now, null, null) } }
+        assertNotNull(Direction.read(mac, now))
+    }
+
     @Test fun aPlateCameraNeverMovesWithYou() {
         val r = Random(7); repeat(3) { second(27.0) }; follow(fixed = true, rssi = -72)
         repeat(110) { second(27.0) { hear(r, mac, -45.0, 3.0) }; assertTrue(Direction.read(mac, now)?.where != Where.WITH) }
@@ -128,6 +157,23 @@ class DirectionTest {
         repeat(4) { second(27.0) { Direction.sample(mac.lowercase(), -80, now, null, null) } }
         now += 30_000; second(27.0)
         assertFalse(Direction.follows(mac, Heard.USB))
+    }
+
+    @Test fun theAdaptersFramesArriveByThemselves() {
+        // Beacons from the followed router and from another one, as the driver hands them over (each antenna's level too).
+        fun beacon(last: Int): ByteArray {
+            val h = ByteArray(24); h[0] = 0x80.toByte(); for (i in 4..9) h[i] = 0xFF.toByte()
+            for (at in listOf(10, 16)) byteArrayOf(0x02, 0, 0, 0xAA.toByte(), 0xBB.toByte(), last.toByte()).copyInto(h, at)
+            return h + ByteArray(12) + byteArrayOf(0, 3, 'c'.code.toByte(), 'a'.code.toByte(), 'r'.code.toByte(), 3, 1, 157.toByte())
+        }
+        val frames = com.rfsentinel.app.usb.MonitorFrames()
+        repeat(3) { second(27.0) }; follow()
+        val lines = second(27.0) {
+            repeat(5) { val b = beacon(1); frames.frame(b, 0, b.size, 157, -70, now, pathA = -70, pathB = -78) }
+            repeat(9) { val b = beacon(2); frames.frame(b, 0, b.size, 157, -40, now, pathA = -40, pathB = -45) }
+        }
+        // The first reading (from follow, -85) and the five frames, not the other router's.
+        assertTrue(lines.toString(), lines.single().contains("-71 dBm x6"))
     }
 
     @Test fun logLinesNameNoAddress() {

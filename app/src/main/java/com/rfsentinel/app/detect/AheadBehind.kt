@@ -34,7 +34,7 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
 
     /**
      * How a radio hears. [floor]: the weakest level it reports (dBm), [soft]: how gradually it gets there (dB);
-     * [loud] +- [loudSd]: what the followed kind of transmitter sounds like at 100 m; [shade]: how far places (hills, cars,
+     * [loud] +- [loudSd]: what the followed kind of transmitter sounds like at [BREAK_M]; [shade]: how far places (hills, cars,
      * buildings) shift it (dB); [noise]: spread of a single reading (dB); [front]: dB gained straight ahead and lost
      * straight behind; [missed]: chance per second to get a reading of something well above the floor.
      */
@@ -60,7 +60,7 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
     var started = false; private set
 
     // The guesses. kind; along (m ahead of you, for the moving ones) and across; px, py: a parked one's place; speed: along
-    // your way (for WITH: relative to you); near / far: its loss slopes; loud: dBm at 100 m; shade and its variance; lw: log weight.
+    // your way (for WITH: relative to you); near / far: its loss slopes; loud: dBm at BREAK_M; shade and its variance; lw: log weight.
     private val rnd = Rnd(seed)
     private var kind = ByteArray(n)
     private var along = DoubleArray(n); private var across = DoubleArray(n)
@@ -71,8 +71,9 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
     private var shade = DoubleArray(n); private var shadeVar = DoubleArray(n)
     private val lw = DoubleArray(n)
     private val w = DoubleArray(n)
-    // Resampling writes here, then the arrays swap.
+    // Redrawing writes here, then the arrays swap; of: each guess's story, pick: the one being copied.
     private var kind2 = ByteArray(n)
+    private val of = IntArray(n); private var pick = 0
     private val spare = Array(10) { DoubleArray(n) }
 
     /** Moves everything on by one second and weighs it against what was heard; null until the first reading. */
@@ -103,7 +104,7 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
             var g = lo * (hi / lo).pow(even(1))
             val side = when (kd) { PARKED -> front; ONCOMING -> frontOncoming; else -> 0.5 }
             if (even(2) >= side) g = -g
-            var l = when (kd) { PARKED -> min(-30.0 * ln(1 - rnd.next()) + 4, 300.0); ONCOMING -> 4 + 20 * rnd.next(); else -> 1 + 6 * rnd.next() }
+            var l = when (kd) { PARKED -> min(-22.0 * ln(1 - rnd.next()) + 4, 300.0); ONCOMING -> 4 + 20 * rnd.next(); else -> 1 + 6 * rnd.next() }
             if (rnd.next() < 0.5) l = -l
             along[i] = g; across[i] = l
             px[i] = s.x + g * s.ux - l * s.uy; py[i] = s.y + g * s.uy + l * s.ux
@@ -113,7 +114,7 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
                 FREE -> if (g > 0) s.v * (0.45 + 0.55 * rnd.next()) else s.v * (1 + 0.5 * rnd.next())
                 else -> WITH_SPREAD * rnd.gauss()
             }
-            far[i] = 1.4 + 1.0 * even(3); near[i] = 1.6 + 1.4 * even(4)
+            far[i] = 1.4 + 1.0 * even(3); near[i] = 1.6 + 1.8 * even(4)
             loud[i] = radio.loud + radio.loudSd * rnd.gauss()
             shade[i] = 0.0; shadeVar[i] = radio.shade * radio.shade
             lw[i] = 0.0
@@ -134,9 +135,9 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
                 else -> { speed[i] = min(speed[i] + jog * rnd.gauss(), -2.0); rel = speed[i] - s.v }
             }
             along[i] += rel * dt
-            // Shadowing changes with the way the two of you move past things.
+            // Shadowing changes with the way the two of you move past things, and a little when nothing moves but the traffic.
             val moved = when (kind[i]) { PARKED -> s.v; ONCOMING -> s.v - speed[i]; else -> 0.55 * s.v + abs(rel) } * dt
-            val r = exp(-max(moved, 0.8 * dt) / SHADE_M)
+            val r = exp(-max(moved, 4 * dt) / SHADE_M)
             shade[i] *= r
             shadeVar[i] = r * r * shadeVar[i] + (1 - r * r) * radio.shade * radio.shade
             val u = rnd.next()
@@ -175,7 +176,9 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
     /** What guess i sounds like at the place [place] found, without shadowing and floor. */
     private fun sounds(i: Int): Double {
         val lg = log10(max(gDist, 7.0) / BREAK_M)
-        return loud[i] - 10 * (if (lg < 0) near[i] else far[i]) * lg + radio.front * gAlong / gDist
+        val l = loud[i] - 10 * (if (lg < 0) near[i] else far[i]) * lg
+        // Not for the ones going your way: their side must come from how they move, not from how loud they are.
+        return if (kind[i] >= FREE) l else l + radio.front * gAlong / gDist
     }
 
     private fun weigh(s: Second): Odds {
@@ -234,31 +237,52 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
         return Odds(ahead, behind, with, withAhead)
     }
 
-    /** Draws the guesses again by weight (systematic resampling) and spreads the copies a little. */
+    /** The kinds of story kept apart in [redraw]: what it does, and which side of you it is on now. */
+    private fun story(i: Int, s: Second): Int {
+        place(i, s, 0.0)
+        return kind[i] * 2 + if (gAlong > 0) 0 else 1
+    }
+
+    /**
+     * Draws the guesses again by weight, story by story: each keeps its own total weight and at least a few guesses. Drawn
+     * all together, a story could die out by bad luck while it was merely less likely, and which side something with you
+     * is on would settle by chance. Then the copies are spread a little.
+     */
     private fun redraw(s: Second) {
+        val total = DoubleArray(STORIES)
+        for (i in 0 until n) { val g = story(i, s); of[i] = g; total[g] += w[i] }
+        val alive = total.count { it > 1e-9 }
         val from = arrayOf(along, across, px, py, speed, near, far, loud, shade, shadeVar)
-        val u = rnd.next() / n
-        var c = w[0]; var i = 0
-        for (k in 0 until n) {
-            val at = u + k.toDouble() / n
-            while (at > c && i < n - 1) { i++; c += w[i] }
-            kind2[k] = kind[i]
-            for (a in from.indices) spare[a][k] = from[a][i]
+        var k = 0
+        var last = 0; for (g in 0 until STORIES) if (total[g] > 1e-9) last = g
+        for (g in 0 until STORIES) {
+            if (total[g] <= 1e-9) continue
+            val m = if (g == last) n - k else (n * (KEEP_STORY + (1 - KEEP_STORY * alive) * total[g])).toInt().coerceIn(1, n - k - 1)
+            val weight = ln(total[g] / m)
+            val step = total[g] / m
+            var at = rnd.next() * step
+            var c = 0.0; var i = -1
+            for (q in 0 until m) {
+                while (c <= at && i < n - 1) { i++; if (of[i] == g) { c += w[i]; pick = i } }
+                kind2[k] = kind[pick]
+                for (a in from.indices) spare[a][k] = from[a][pick]
+                lw[k] = weight
+                k++; at += step
+            }
         }
         val old = kind; kind = kind2; kind2 = old
         along = spare[0]; across = spare[1]; px = spare[2]; py = spare[3]; speed = spare[4]
         near = spare[5]; far = spare[6]; loud = spare[7]; shade = spare[8]; shadeVar = spare[9]
         for (a in from.indices) spare[a] = from[a]
-        for (k in 0 until n) {
-            lw[k] = 0.0
-            loud[k] += 0.5 * rnd.gauss()
-            place(k, s, 0.0)
+        for (q in 0 until n) {
+            loud[q] += 0.5 * rnd.gauss()
+            place(q, s, 0.0)
             val jitter = 3 + 0.04 * gDist
             val a = jitter * rnd.gauss()
-            if (kind[k] == PARKED) {
+            if (kind[q] == PARKED) {
                 val b = 0.5 * jitter * rnd.gauss()
-                px[k] += a * s.ux - b * s.uy; py[k] += a * s.uy + b * s.ux
-            } else along[k] += a
+                px[q] += a * s.ux - b * s.uy; py[q] += a * s.uy + b * s.ux
+            } else along[q] += a
         }
     }
 
@@ -279,8 +303,11 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
     }
 
     companion object {
-        /** Guesses kept. Under 1,500 two runs of the same drive start to disagree. */
-        const val GUESSES = 2_500
+        /** Four kinds, two sides; each keeps at least this share of the guesses. */
+        private const val STORIES = 8
+        private const val KEEP_STORY = 0.03
+        /** Guesses kept: about half a millisecond a second on a desktop core. With fewer, two runs of one drive start to disagree. */
+        const val GUESSES = 4_000
         private const val PARKED: Byte = 0
         private const val ONCOMING: Byte = 1
         /** Going your way at its own speed. */
@@ -304,7 +331,7 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
         /** Shadowing changes over about this many metres. */
         private const val SHADE_M = 70.0
         /** The loss gets steeper inside this distance. */
-        private const val BREAK_M = 80.0
+        private const val BREAK_M = 110.0
         /** Half of the readings are lost this far under the reported floor. */
         private const val HEARD_UNDER_DB = 6.0
         /** Two antennas pointing ahead and back: how much stronger the one facing it reads. */
@@ -315,12 +342,12 @@ class AheadBehind(private val radio: Radio, seed: Long = 1L, private val n: Int 
         private fun softplus(z: Double) = if (z > 0) z + ln1p(exp(-z)) else ln1p(exp(z))
 
         /** The USB adapter on 5 GHz (Axon in-car systems, AirLink) and on 2.4 GHz (Cradlepoint, Inseego...). */
-        val USB_5 = Radio(floor = -86.0, loud = -77.0, loudSd = 7.0, shade = 3.0, noise = 3.0, front = 3.0, missed = 0.6)
-        val USB_24 = Radio(floor = -94.0, loud = -76.0, loudSd = 7.5, shade = 4.0, noise = 3.3, front = 2.0, missed = 0.6)
+        val USB_5 = Radio(floor = -86.0, loud = -79.0, loudSd = 7.0, shade = 3.0, noise = 3.2, front = 3.0, missed = 0.6)
+        val USB_24 = Radio(floor = -94.0, loud = -79.0, loudSd = 7.5, shade = 4.0, noise = 3.3, front = 2.0, missed = 0.6)
         /** The adapter with an antenna each way: as loud to the rear as to the front. */
-        val USB_5_BOTH = Radio(floor = -86.0, loud = -73.0, loudSd = 8.0, shade = 3.5, noise = 3.0, front = 0.0, missed = 0.6)
+        val USB_5_BOTH = Radio(floor = -86.0, loud = -75.0, loudSd = 8.0, shade = 3.5, noise = 3.0, front = 0.0, missed = 0.6)
         /** The phone's own Wi-Fi: a scan now and then, so silence says nothing. */
-        val PHONE_WIFI = Radio(floor = -90.0, loud = -76.0, loudSd = 8.0, shade = 4.5, noise = 3.3, front = 1.0, missed = 0.0)
-        val BLUETOOTH = Radio(floor = -98.0, loud = -93.0, loudSd = 7.0, shade = 4.5, noise = 3.5, front = 1.0, missed = 0.15)
+        val PHONE_WIFI = Radio(floor = -90.0, loud = -81.0, loudSd = 8.0, shade = 4.5, noise = 3.3, front = 1.0, missed = 0.0)
+        val BLUETOOTH = Radio(floor = -98.0, loud = -96.0, loudSd = 7.0, shade = 4.5, noise = 3.5, front = 1.0, missed = 0.15)
     }
 }
