@@ -103,6 +103,10 @@ lock-on: Axon … on ch 157 - holding the channel
 lock-on released (not heard for 8 s) after 41 s, 352 readings, peak -61 dBm
 ```
 
+## Ahead, behind or moving with you
+
+Added on top of this build: see [DIRECTION.md](DIRECTION.md).
+
 ## Build and install
 
 ```
@@ -113,6 +117,9 @@ The `lockon` build type is release-like (not debuggable, not shrunk), package `c
 "RF Sentinel Lock-on". It signs with `lockon-keystore.properties` at the project root when present (`storeFile`,
 `storePassword`, `keyAlias`, `keyPassword`; keep it out of git), otherwise with the debug key. The published APK is
 signed with a key kept off this repo: later builds signed with the same key install over it.
+
+With `-Prfs.update=<version code>` it is built as `com.rfsentinel.app` itself, to install over a copy signed with the same key
+(the version code must be higher than the installed one).
 
 On the phone: install it next to the official app, grant its permissions, and pick it when Android asks which app
 opens the USB adapter. For traces like the ones above, turn on *Log every sighting in traces*, *Record a trace

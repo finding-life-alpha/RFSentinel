@@ -12,7 +12,8 @@ notes, are on the `field/apk` branch.
 
 | Build | Branch | Based on | APK (on the `field/apk` branch) | What it is |
 |---|---|---|---|---|
-| **v2.51.0-lockon** (13 Dec 2026) | `field/lockon` | 2.51.0 | `RFSentinel-v2.51.0-lockon.apk` | Police-first channel hopping and lock-on (closer / farther) for the USB WiFi adapter. **Current.** |
+| **v2.51.0-lockon-direction** (27 Dec 2026) | `field/direction` | 2.51.0 lock-on | not published | The lock-on build plus ahead / behind / moving with you for every police-type hit. **Current.** |
+| **v2.51.0-lockon** (13 Dec 2026) | `field/lockon` | 2.51.0 | `RFSentinel-v2.51.0-lockon.apk` | Police-first channel hopping and lock-on (closer / farther) for the USB WiFi adapter. |
 | **v2.48.1-antenna-array v2.1** (26 Nov 2026; design notes to 13 Dec) | `field/antenna-array` | 2.48.1 | `RFSentinel-v2.48.1-antenna-array-v2.1-debug.apk` | Direction finding without turning (an ESP32 antenna array), car antenna designs, measurements. |
 | **v2.48.1-directional-antenna** (23 Nov 2026) | `field/directional-antenna` | 2.48.1 | `RFSentinel-v2.48.1-directional-antenna-debug.apk` | Locate's direction sweep with a panel or Yagi antenna. Superseded by the antenna-array branch. |
 
@@ -20,6 +21,25 @@ They install next to the official app: the lock-on build as **RF Sentinel Lock-o
 the two 2.48.1 builds as a debug app also labelled RF Sentinel (`com.rfsentinel.app.debug`; one replaces the
 other). The official app and its data stay as they are. Don't run two of them scanning with the same USB adapter
 at once.
+
+---
+
+## v2.51.0-lockon-direction: ahead, behind or moving with you (27 Dec 2026)
+
+**What it's for.** Knowing at a glance where a hit is relative to the car: in front, behind, or travelling with you.
+
+- **Every police-type hit** (in-car WiFi, AirLink, Cradlepoint and other vehicle routers, Axon Bluetooth, plate cameras)
+  shows **Ahead**, **Behind you** or **Moving with you** on the live read card, in the list, on the radar (top is ahead), on
+  the device page and on the car screens; spoken once when clear if voice alerts are on, with three short beeps for
+  "moving with you". "Likely" or a `?` means it isn't sure yet.
+- Worked out from how the signal changes along the GPS track (a particle filter per hit), fitted to and checked on the
+  December drives: a plain answer was right 92-96 % of the time on 1,500 real passes, a "likely" one 82-83 %.
+- Passing shows within a few seconds; "moving with you" takes a few hundred metres to a mile together.
+- Bluetooth only at 15 mph or more. Watchlist entries and trackers get no direction.
+- Settings › USB WiFi: a switch for it, and one for an adapter whose two antennas point front and rear (simulated only).
+- One log line a second per hit, for later tuning.
+
+How it works, the numbers and the limits: `docs/lockon/DIRECTION.md`.
 
 ---
 
