@@ -37,8 +37,8 @@ class DirectionTest {
         if (x > -89) repeat(n) { Direction.sample(address.lowercase(), max(x + 2.5 * r.nextGaussian(), -86.0).roundToInt(), now, null, null) }
     }
 
-    private fun follow(address: String = mac, heard: Heard = Heard.USB, wearable: Boolean = false, fixed: Boolean = false, rssi: Int = -85) =
-        Direction.follow(address, "Sierra Wireless AirLink", heard, wearable, fixed, if (heard == Heard.USB) 157 else 0, rssi, now)
+    private fun follow(address: String = mac, heard: Heard = Heard.USB, strong: Boolean = true, wearable: Boolean = false, fixed: Boolean = false, rssi: Int = -85) =
+        Direction.follow(address, "Sierra Wireless AirLink", heard, strong, wearable, fixed, if (heard == Heard.USB) 157 else 0, rssi, now)
 
     @Test fun aheadThenBehindYou() {
         val r = Random(1); repeat(3) { second(27.0) }
@@ -150,6 +150,23 @@ class DirectionTest {
         follow("02:00:00:00:00:98", Heard.PHONE_WIFI)
         val t = now; now += 6_000; Direction.reading("02:00:00:00:00:98", -50, Heard.PHONE_WIFI, t + 500, now)
         assertTrue(second(27.0).none { it.contains("-50 dBm") })
+    }
+
+    @Test fun aStrongHitTakesAWeakOnesPlace() {
+        repeat(3) { second(27.0) }
+        for (i in 1..12) follow("02:00:00:00:01:%02X".format(i), strong = false)
+        follow("02:00:00:00:02:01", strong = false)
+        assertFalse(Direction.follows("02:00:00:00:02:01", Heard.USB))
+        follow("02:00:00:00:02:02", strong = true)
+        assertTrue(Direction.follows("02:00:00:00:02:02", Heard.USB))
+        assertEquals(11, (1..12).count { Direction.follows("02:00:00:00:01:%02X".format(it), Heard.USB) })
+    }
+
+    @Test fun theClockSetBackDoesNotStopIt() {
+        repeat(3) { second(27.0) }; follow(); repeat(3) { second(27.0) { Direction.sample(mac.lowercase(), -80, now, null, null) } }
+        now -= 3_600_000
+        repeat(2) { second(27.0) }; follow()
+        assertEquals(1, second(27.0) { Direction.sample(mac.lowercase(), -80, now, null, null) }.size)
     }
 
     @Test fun aLongBreakStartsOver() {

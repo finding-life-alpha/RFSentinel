@@ -89,11 +89,13 @@ object Direction {
     /** Followed at once, at most. */
     private const val MAX_TRACKS = 12
 
-    private class Track(val mac: String, val label: String, val heard: Heard, val wearable: Boolean, val fixedKind: Boolean, seed: Long, radio: AheadBehind.Radio) {
+    private class Track(val mac: String, val label: String, val heard: Heard, val strong: Boolean, val wearable: Boolean, val fixedKind: Boolean,
+                        seed: Long, radio: AheadBehind.Radio) {
         val filter = AheadBehind(radio, seed)
         // Since the last tick: power sum, count, summed age, and front minus rear.
         var sum = 0.0; var count = 0; var age = 0.0; var diff = 0.0; var diffs = 0
-        var lastAt = 0L; var slowSince = 0L
+        /** When it was last heard, and when the newest reading was taken (a scan's results come some seconds late). */
+        var lastAt = 0L; var takenAt = 0L; var slowSince = 0L
         var where: Where? = null; var side: Where? = null; var since = 0L; var odds: AheadBehind.Odds? = null
         var said: Where? = null
         var level: Double? = null; var readings = 0
@@ -120,6 +122,7 @@ object Direction {
         if (accuracyM != null && accuracyM > 60) return
         if (lat0.isNaN() || (tracks.isEmpty() && (kotlin.math.abs(lat - lat0) > 0.5 || kotlin.math.abs(lon - lon0) > 0.5))) { lat0 = lat; lon0 = lon; fixAt = 0L }
         val x = (lon - lon0) * 111_320.0 * cos(Math.toRadians(lat0)); val y = (lat - lat0) * 110_540.0
+        if (fixAt - at > 60_000L) fixAt = 0L // the phone's clock was set back
         if (at <= fixAt) return
         val gap = (at - fixAt) / 1000.0
         val moved = hypot(x - fx, y - fy)
@@ -137,18 +140,19 @@ object Direction {
 
     /**
      * [mac] is a hit worth a direction ([wants]), heard now by [heard]: starts following it, or keeps it alive.
+     * [strong]: police gear for sure (Axon, AirLink...) goes before a router anyone can own when there are too many.
      * [wearable]: gear people wear too (Bluetooth, a body camera's network). [fixedKind]: it can't move (a plate camera).
      */
     @Synchronized
-    fun follow(mac: String, label: String, heard: Heard, wearable: Boolean, fixedKind: Boolean, channel: Int, rssi: Int, now: Long) {
+    fun follow(mac: String, label: String, heard: Heard, strong: Boolean, wearable: Boolean, fixedKind: Boolean, channel: Int, rssi: Int, now: Long) {
         if (!enabled) return
         val key = key(mac, heard)
         if (tracks.containsKey(key)) return
         if (wearable && speedMs(now) < WEARABLE_MIN_MS) return
         if (tracks.size >= MAX_TRACKS) {
-            // The one unheard longest makes room, unless all are being heard.
-            val old = tracks.values.minByOrNull { it.lastAt } ?: return
-            if (now - old.lastAt < SHOW_MS) return
+            // The one unheard longest makes room, unless all are being heard; for a strong hit a weaker one does anyway.
+            val old = tracks.values.minByOrNull { it.lastAt }?.takeIf { now - it.lastAt >= SHOW_MS }
+                ?: tracks.values.filter { strong && !it.strong }.minByOrNull { it.lastAt } ?: return
             tracks.remove(key(old.mac, old.heard))
         }
         val radio = when (heard) {
@@ -158,7 +162,7 @@ object Direction {
         }
         // The first one after a while: time starts with it, not with the last thing followed.
         if (tracks.isEmpty()) tickAt = 0L
-        val t = Track(mac.uppercase(), label, heard, wearable, fixedKind, mac.uppercase().hashCode().toLong() * 31 + heard.ordinal + 1, radio)
+        val t = Track(mac.uppercase(), label, heard, strong, wearable, fixedKind, mac.uppercase().hashCode().toLong() * 31 + heard.ordinal + 1, radio)
         tracks[key] = t
         add(t, rssi, now, now, null, null)
         renew()
@@ -179,14 +183,14 @@ object Direction {
     fun reading(mac: String, rssi: Int, heard: Heard, at: Long, now: Long) {
         val t = tracks[key(mac, heard)] ?: return
         // A scan's results come in together, some seconds late: old ones say where it was, not where it is.
-        if (now - at > 4_000L || at <= t.lastAt) return
+        if (now - at > 4_000L || at <= t.takenAt) return
         add(t, rssi, at, now, null, null)
     }
 
     private fun add(t: Track, rssi: Int, at: Long, now: Long, a: Int?, b: Int?) {
         t.sum += 10.0.pow(rssi / 10.0); t.count++; t.age += (now - at) / 1000.0
         if (a != null && b != null) { t.diff += a - b; t.diffs++ }
-        t.lastAt = now
+        t.lastAt = now; t.takenAt = at
     }
 
     /**
@@ -195,6 +199,7 @@ object Direction {
      */
     @Synchronized
     fun tick(now: Long, holding: String? = null, locked: Boolean = holding != null): List<String> {
+        if (now < tickAt) { forgetAll(); tickAt = 0L } // the phone's clock was set back
         val dt = (now - tickAt) / 1000.0
         if (tickAt != 0L && dt < 0.4) return emptyList()
         val fresh = headed && now - fixAt in 0..FIX_MAX_MS

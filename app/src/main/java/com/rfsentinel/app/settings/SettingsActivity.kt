@@ -1361,11 +1361,11 @@ class SettingsActivity : AppCompatActivity() {
             "faster, longer and stronger as the signal gets stronger, so you can hunt with the sound off.") }
         info(binding.radarBeepSwitch, "After an alert, ticks like a Geiger counter while the flagged device is heard: slow when it's far, fast when it's close.")
         info(binding.usbQuickClearSwitch, "A USB WiFi adapter goes through every channel in seconds. When a sweep no longer hears a device, its alert and beeps end right away instead of after the next phone scan.")
+        addDirectionSwitches() // before lock-on's own ⓘ: that moves its switch into a row
         info(binding.usbLockOnSwitch, "When the USB WiFi adapter hears a police-type access point (Axon, Sierra AirLink, a possible police vehicle), " +
             "it holds that channel and reads it about ten times a second, with a quick look at the other channels every second or so. " +
             "The live read card then says LOCKED ON with the signal's slope: closer, farther, or past it. Ends when it goes quiet for 8 s, " +
             "after 3 minutes (1 minute's rest), or with the card's \u2715.")
-        addDirectionSwitches()
         info(binding.detectorSoundSwitch, "Alerts use radar-detector tones (Ka, K and X) and say \"GPS connected\" when the first GPS fix comes in.")
         info(binding.gpsVoiceSwitch, "With the radar-detector sound: says \"GPS connected\" when the GPS locks, and again when it comes back after losing the fix.")
         info(binding.dedupeLabel, "The same device won't alert again until this many minutes have passed.")

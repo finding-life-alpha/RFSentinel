@@ -322,8 +322,9 @@ object LiveRead {
             val dir = if (l.passed) 2 else l.direction
             if (dir != 0 && dir != cueDir && now - cueAt >= CUE_GAP_MS) {
                 cueAt = now
-                // With directions on, "Behind you" says the passing.
-                cueContext?.let { AlertPlayer.lockTrend(it, dir, voice = dir != 2 || !com.rfsentinel.app.detect.Direction.follows(l.mac, com.rfsentinel.app.detect.Direction.Heard.USB)) }
+                // While its direction is worked out, "Behind you" says the passing.
+                val spoken = dir == 2 && (com.rfsentinel.app.detect.Direction.read(l.mac, now) != null || com.rfsentinel.app.detect.Direction.workingOn(l.mac, now))
+                cueContext?.let { AlertPlayer.lockTrend(it, dir, voice = !spoken) }
             }
             // A turn is cued once; steady for a while, the next turn is news again.
             if (dir != 0) { cueDir = dir; steadySince = 0L }

@@ -1118,7 +1118,8 @@ class ScanForegroundService : Service() {
             return
         }
         val ch = a.wifi?.let { DeviceIntel.channelOf(it.frequencyMhz) } ?: 0
-        Direction.follow(a.mac, hit.label, heard, wearable = a.isBle || WORN.containsMatchIn(hit.label),
+        Direction.follow(a.mac, hit.label, heard, strong = hit.category == Category.BODY_CAM || LOCK_STRONG.containsMatchIn(hit.label),
+            wearable = a.isBle || WORN.containsMatchIn(hit.label),
             fixedKind = hit.category == Category.ALPR, channel = ch, rssi = a.rssi, now = now)
     }
 
